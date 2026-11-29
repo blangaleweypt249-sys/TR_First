@@ -49,4 +49,5 @@ typedef union
 uint8_t My_CrcSum(uint8_t *data, uint8_t len);
 void RadToAngle(float rad, float *angle);
 void AngleToRad(float angle, float *rad);
+float smooth(float input, float *last, float k);
 #endif

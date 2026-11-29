@@ -1,4 +1,5 @@
 #include "WpLib.h"
+#include "dt35.h"
 
 #define PI 3.14159265358979323846f
 
@@ -21,4 +22,12 @@ void RadToAngle(float rad, float *angle)
 void AngleToRad(float angle, float *rad)
 {
     *rad = angle * PI / 180.0f;
+}
+
+//一阶低通：输出 = 上次输出 + (输入 - 上次输出) * k，k 越小越平滑
+float smooth(float input, float *last, float k)
+{
+    *last += (input - *last) * k;
+
+    return *last;
 }

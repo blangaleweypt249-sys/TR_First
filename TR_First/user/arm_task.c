@@ -1,6 +1,7 @@
 #include "arm_task.h"
 #include "mymain.h"
 #include "Up_control.h"
+#include "location_task.h"
 
 //遥控：按键 → 姿态/动作，状态都在 Up_control 里
 static void Arm_Key(void)
@@ -30,13 +31,29 @@ static void Arm_Key(void)
     if (Handle_KeyRelease(eKeyLeft6)) // PD15 取球完毕，只动左臂
         Arm_MoveTo(&left_arm, ball_done_pos);
 
-    if (Handle_KeyRelease(eKeyLeft7)) // PA8 竖直放置等待，两个臂一起动
-        Arm_EnterVertical();
-
-    if (Handle_KeyRelease(eKeyLeft8)) // PA11 竖直放置，两个臂一起动
+    //PA8：第一次竖直预备，第二次进斜坡吸附，吸附中再按退出，然后回到第一次
+    if (Handle_KeyRelease(eKeyLeft7))
     {
-        Arm_PreparePutLeft();
-        Arm_PreparePutRight();
+        static uint8_t pa8_step;//0 下一次竖直预备 1 下一次斜坡吸附
+        static uint8_t slope_on;
+
+        if (slope_on)
+        {
+            Locate_Slope_Toggle();
+            slope_on = 0U;
+            pa8_step = 0U;
+        }
+        else if (pa8_step == 0U)
+        {
+            pa8_step = 1U;
+            Arm_EnterVertical();
+        }
+        else
+        {
+            pa8_step = 0U;
+            slope_on = 1U;
+            Locate_Slope_Toggle();
+        }
     }
 
     if (Handle_KeyRelease(eKeyLeft9)) // PA12 滑台两档：400 / 0
@@ -44,18 +61,7 @@ static void Arm_Key(void)
         if (slide_pos > 200.0f)
             slide_pos = 0.0f;
         else
-            slide_pos = 420.0f;
-    }
-
-    if (Handle_KeyRelease(eKeyDown1)) // PE1 左臂存块，奇数次存、偶数次取出
-        Arm_LeftStore_Toggle();
-
-    if (Handle_KeyRelease(eKeyDown2)) // PE0 右臂存块，第一次进、第二次退
-    {
-        if (up_state == eUpStoreSky)
-            Arm_ExitStoreSky();
-        else
-            Arm_EnterStoreSky();
+            slide_pos = 320.0f;
     }
 
     if (Handle_KeyChange(eKeyUp3)) // 顶部3 吸盘切换

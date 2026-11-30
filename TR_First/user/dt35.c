@@ -26,7 +26,7 @@ static void dt35_update(DT35_Move *dt35, float raw)
     if (dt35->dt35_num[0] == 0)
         dt35->actual_dt35_distance = raw;
     else
-        dt35->actual_dt35_distance = smooth(raw, &dt35->actual_dt35_distance, 0.2f);
+        dt35->actual_dt35_distance = smooth(raw, &dt35->actual_dt35_distance, 0.15f);
 }
 
 void DT35_Analysis(uint8_t *data)

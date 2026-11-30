@@ -1089,6 +1089,16 @@
               <FilePath>..\user\pid.h</FilePath>
             </File>
             <File>
+              <FileName>ws2812b.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\ws2812b.c</FilePath>
+            </File>
+            <File>
+              <FileName>ws2812b.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\user\ws2812b.h</FilePath>
+            </File>
+            <File>
               <FileName>vofa.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\user\vofa.c</FilePath>

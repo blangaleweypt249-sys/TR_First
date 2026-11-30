@@ -224,19 +224,21 @@ float speed_planning(float target, float *last_target, float accel_step, float d
 void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle)
 {
     
-    if(world_speed->vx > 0.01 && world_speed->vx < 0.07){
-		world_speed->vx = 0.0;
-	}
-	else if(world_speed->vx < -0.01 && world_speed->vx > -0.07){
-		world_speed->vx = -0.0;
-	}
-	if(world_speed->vy > 0.01 && world_speed->vy < 0.07){
-		world_speed->vy = 0.0;
-	}
-	if(world_speed->vy < -0.01 && world_speed->vy > -0.07){
-		world_speed->vy = -0.0;
-	}
-    
+    if (world_speed->vx > 0.005f && world_speed->vx < 0.03f)
+        world_speed->vx = 0.03f;
+    else if (world_speed->vx < -0.005f && world_speed->vx > -0.03f)
+        world_speed->vx = -0.03f;
+
+    if (world_speed->vy > 0.005f && world_speed->vy < 0.03f)
+        world_speed->vy = 0.03f;
+    else if (world_speed->vy < -0.005f && world_speed->vy > -0.03f)
+        world_speed->vy = -0.03f;
+
+    if (world_speed->vw > 0.005f && world_speed->vw < 0.1f)
+        world_speed->vw = 0.1f;
+    else if (world_speed->vw < -0.005f && world_speed->vw > -0.1f)
+        world_speed->vw = -0.1f;
+
     float cos_angle = cosf(imu_angle);
     float sin_angle = sinf(imu_angle);
 
@@ -247,6 +249,60 @@ void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle)
 
 void car_angle_maintain(Speed *world_speed, Angle *angle)
 {
-    angle->angle_out = calc_pid(&pid_CarAnale, 0.0f, wrap_pi(angle->target_angle - angle->actual_angle));
+    static uint8_t angle_hold;
+    float err = wrap_pi(angle->target_angle - angle->actual_angle);
+    float dead = pid_CarAnale.pid_dead;
+
+    if (err > PI / 2.0f)//误差最多给 90°，再大也按 90° 算
+        err = PI / 2.0f;
+    else if (err < -PI / 2.0f)
+        err = -PI / 2.0f;
+
+    angle->angle_out = calc_pid(&pid_CarAnale, 0.0f, err);
     world_speed->vw = angle->angle_out;
+
+    if (fabsf(err) < dead)
+        angle_hold = 1U;
+}
+// 舵向堵转保护：电流大但角度不动，立刻发停止（0 电流），1s 后再试
+bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
+{
+    static uint16_t stall_cnt[4];
+    static uint16_t protect_cnt[4];
+    static float last_angle[4];
+
+    if (motor == NULL || i >= 4U)
+    {
+        return false;
+    }
+
+    if (protect_cnt[i] > 0U)
+    {
+        protect_cnt[i]--;
+        last_angle[i] = motor->Feedback_angle;
+        return true;
+    }
+
+    if (fabsf((float)motor->Feedback_current) > HELM_STALL_CURRENT &&
+        fabsf(motor->Feedback_angle - last_angle[i]) < HELM_STALL_ANGLE)
+    {
+        if (stall_cnt[i] < HELM_STALL_CNT)
+        {
+            stall_cnt[i]++;
+        }
+    }
+    else
+    {
+        stall_cnt[i] = 0U;
+    }
+    last_angle[i] = motor->Feedback_angle;
+
+    if (stall_cnt[i] >= HELM_STALL_CNT)
+    {
+        stall_cnt[i] = 0U;
+        protect_cnt[i] = HELM_PROTECT_CNT;
+        return true;
+    }
+
+    return false;
 }

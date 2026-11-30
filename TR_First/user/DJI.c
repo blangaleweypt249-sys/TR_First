@@ -85,6 +85,7 @@ static void DJI_Send(DJI_Motor *motor, DJI_Mode mode, float value)
     CAN_Transmit(motor->hfdcan, 0, motor->can_id | ((uint32_t)mode << 4) | motor->board_id, data, 8);
 }
 
+// 从机反馈：槽位 + 处理好的角度 + 电流 + 状态
 void DJI_Analysisdata(DJI_Motor *motor, FDCAN_RxHeaderTypeDef *rx_header, uint8_t *data)
 {
     if (motor == NULL || rx_header == NULL || data == NULL)
@@ -110,9 +111,8 @@ void DJI_Analysisdata(DJI_Motor *motor, FDCAN_RxHeaderTypeDef *rx_header, uint8_
     }
 
     memcpy(&motor->Feedback_angle, &data[1], sizeof(motor->Feedback_angle));
-    // 主控正方向与从机相反，反馈也取反
     motor->Feedback_angle = -motor->Feedback_angle;
-    motor->Feedback_speed = -(float)(int16_t)(((uint16_t)data[5] << 8) | data[6]);
+    motor->Feedback_current = (int16_t)(((uint16_t)data[5] << 8) | data[6]);
     motor->status = data[7];
 
     if (motor->num[0] >= 1000)

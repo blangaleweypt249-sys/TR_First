@@ -11,6 +11,11 @@
 #define half_dy 0.238        // 几何中心到轮子中心的y轴距离
 #define half_dx 0.252        // 几何中心到轮子中心的x轴距离
 
+#define HELM_STALL_CURRENT 6000.0f  // 堵转电流阈值，电调原始值
+#define HELM_STALL_ANGLE   0.3f     // 5ms 转角小于这个值算没动
+#define HELM_STALL_CNT     40U      // 连续 40 拍（200ms）判堵转
+#define HELM_PROTECT_CNT   200U     // 堵转后 1s 内只发停止
+
 typedef struct
 {
 	float vx;
@@ -68,5 +73,6 @@ void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle);
 float wrap_pi(float angle);
 float wrap_angle(float angle);
 void Min_Angle(float *delta, float *speed);
+bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i);
 
 #endif

@@ -59,6 +59,8 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define SPI6_NSS_Pin GPIO_PIN_4
 #define SPI6_NSS_GPIO_Port GPIOA
+#define LED_Pin GPIO_PIN_6
+#define LED_GPIO_Port GPIOC
 #define up_air_Pin GPIO_PIN_8
 #define up_air_GPIO_Port GPIOC
 #define left_air_Pin GPIO_PIN_9

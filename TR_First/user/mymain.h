@@ -22,6 +22,7 @@
 #include "dt35.h"
 #include "STP_23L.h"
 #include "w25q128.h"
+#include "ws2812b.h"
 #include "math.h"
 
 extern osMessageQueueId_t imuQueueHandle;

@@ -19,12 +19,12 @@ void DJI_Init(DJI_Motor *motor, CAN_HandleTypeDef *hcan, uint8_t board_id, uint8
     motor->mode = DJI_STOP;
 
 #if BOARD_TYPE == BOARD_HELM
-    motor->ratio = HELM_RATIO;
+    motor->ratio = HELM_RATIO;   
     motor->zero_offset = HELM_OFFSET_DEG;
     motor->speed_max = 500.0f;
     motor->current_max = 10000.0f;
-    pid_init(&motor->speed_pid, 0.0f, 15.0f, 0.1f, 8.0f, 10000.0f, 500.0f, 0.5f);
-    pid_init(&motor->position_pid, 0.0f, 35.0f, 1.0f, 270.0f, 380.0f, 0.30f, 0.5f);
+    pid_init(&motor->speed_pid, 0.0f, 12.0f, 0.15f, 5.0f, 10000.0f, 300.0f, 0.5f);
+    pid_init(&motor->position_pid, 0.0f, 25.0f, 0.50f, 190.0f, 390.0f, 100.0f, 0.2f);
 #else
     motor->ratio = DJI_RATIO;
 #if DJI_MODEL == DJI_MODEL_3508
@@ -58,6 +58,7 @@ void DJI_Receive(DJI_Motor *motor, CAN_RxHeaderTypeDef *header, uint8_t data[8])
     motor->encoder = ((uint16_t)data[0] << 8) | data[1];
     motor->speed_rpm = (int16_t)(((uint16_t)data[2] << 8) | data[3]);
     motor->torque = (int16_t)(((uint16_t)data[4] << 8) | data[5]);
+    motor->temperature = data[6];
     motor->online = 1U;
     motor->status |= DJI_ONLINE;
 
@@ -251,12 +252,13 @@ void DJI_Transmit(CAN_HandleTypeDef *hcan)
     CAN_Transmit(hcan, 0, 0x200U, data, 8);
 }
 
-// 反馈给主控：槽位 + 角度 + 转速 + 状态
+// 反馈给主控：编码器累计值一帧发完，[0..3]累计编码器 [4..5]电流 [6]温度 [7]槽位
+// 反馈给主控：槽位 + 处理好的角度 + 电流 + 状态
 void DJI_Back_To_Master(DJI_Motor *motor, CAN_HandleTypeDef *hcan)
 {
     uint8_t data[8] = {0};
     float angle;
-    int16_t speed;
+    int16_t current;
 
     if (motor == NULL || hcan == NULL)
     {
@@ -264,12 +266,12 @@ void DJI_Back_To_Master(DJI_Motor *motor, CAN_HandleTypeDef *hcan)
     }
 
     angle = motor->angle;
-    speed = motor->speed_rpm;
+    current = motor->torque;
 
     data[0] = motor->motor_id;
     memcpy(&data[1], &angle, sizeof(angle));
-    data[5] = (uint8_t)((uint16_t)speed >> 8);
-    data[6] = (uint8_t)((uint16_t)speed & 0xFFU);
+    data[5] = (uint8_t)((uint16_t)current >> 8);
+    data[6] = (uint8_t)((uint16_t)current & 0xFFU);
     data[7] = motor->status;
 
     CAN_Transmit(hcan, 0, DJI_FEEDBACK_BASE + motor->board_id, data, 8);
@@ -302,7 +304,6 @@ void DJI_SignZero(DJI_Motor *motor)
     motor->last_encoder = motor->encoder;
     motor->angle = 0.0f;
     motor->target_position = 0.0f;
-    // 保持 to_zero_active：主控会连续发回零，到 0 点后不要再启动一次
     motor->status |= DJI_ZEROED;
 
     pid_reset(&motor->speed_pid);

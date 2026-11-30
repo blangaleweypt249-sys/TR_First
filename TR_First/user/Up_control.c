@@ -13,14 +13,10 @@ Up_State up_state;
 
 static uint8_t suction_off_flag;                         // 放下之后等一会全关
 static uint32_t suction_off_tick;
-static uint8_t up_suction_flag;                          // 上吸盘状态：0 关 1 吸 2 放
 static uint8_t vert_hold[2];                             // 1 = 这一臂在竖直动作，关节2 换大 kp
 static Arm_Stage ground_home[2];                         // 吸地面1层块回零分段：0 左臂 1 右臂
-static Arm_Stage store_wait;                             // 存天空块分段：0 空闲 1 进入等稳 2 进入等 1 秒 3 进入等 0.5 秒 4 退出等稳 5 退出等 1 秒
 static Arm_Stage put_wait;                               // PE0 右臂放置分段：0 空闲 1 等 5010/RS00 稳住
-static Arm_Stage left_store;                             // 左臂存块分段：0 空闲 1 等到位 2 存块等 100ms 3 取出等 1 秒 4 回零后等 1 秒
-static uint8_t left_store_takeout = 1U;                  // 左臂存块奇偶：0 存 1 取出；初值 1 让第一次按下翻转成存
-static void Arm_LeftStoreStage(void);
+static Arm_Stage vert_wait;                              // 竖直预备分段：0 空闲 1 等 2、3、4 关节稳住再抬关节1
 static Arm *const arm_list[2] = {&left_arm, &right_arm}; // 按 id 索引
 // 吸块位置：前 4 个左臂、后 4 个右臂
 // 吸取1层地块(从前面抓)
@@ -49,24 +45,18 @@ const float sky_block_pos[8] =
     151.0f, 1.05f, -0.009f, 1.55f,
 };
 
-// 存天空块(右臂动)
-const float store_sky_pos[4] =
-{
-    -4.0f, 1.15f, 0.0f, 2.07f,
-};
-
 // 竖直放置等待
 const float vertical_pos[8] =
 {
     -143.0f, -0.35f, -0.00f,  1.48f,
-    103.0f, 1.58f, -1.4f, 2.00f,
+    103.0f, 1.75f, -1.7f, 1.90f,
 };
 
 // 竖直放置
 const float vertical_put_pos[8] =
 {
     -143.0f, -0.35f, -0.00f,  1.48f,
-    103.0f, 1.58f, -1.6f, -1.34f,
+    103.0f, 1.75f, -1.7f, -1.34f,
 };
 
 // 吸取二层地块 1
@@ -74,12 +64,6 @@ const float layer2_pos[8] =
 {
     -85.8f, -0.62f, -0.045f, 0.31f,
     72.5f, 0.6f, 0.0f, 0.75f,
-};
-
-// 左臂存块位：先写 0 号位，数值待标定
-const float left_store_pos[4] =
-{
-    0.0f, -0.6f, 0.0f, 1.9f,
 };
 
 // TIM7 每 10ms 调一次，只置读位置标志，CAN 帧在 ArmTask 里发
@@ -127,6 +111,8 @@ static void Arm_SetTarget(Arm *arm, const float *pos)
 {
     vert_hold[arm->id] = 0U;
     arm->interp.mask = 0U;
+    if (arm == &right_arm)//有新动作就不等抬关节1了
+        vert_wait.stage = 0U;
     arm->target[0] = pos[0];
     arm->target[1] = pos[1];
     arm->target[2] = pos[2];
@@ -251,28 +237,6 @@ void Arm_Suction(Arm *arm, uint8_t cmd)
     }
 }
 
-// 上吸盘：0 全关 1 吸取(开气泵关真空阀) 2 放下(关气泵开真空阀)
-static void Sky_Suction(uint8_t cmd)
-{
-    up_suction_flag = cmd;
-
-    if (cmd == 1U)
-    {
-        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_SET);
-        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_RESET);
-    }
-    else if (cmd == 2U)
-    {
-        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_SET);
-    }
-    else
-    {
-        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_RESET);
-    }
-}
-
 // 等两个关节稳住：5010 看 joint1，RS 看 joint2 或 joint3；
 static uint8_t Arm_WaitStill(Arm *arm, Arm_Stage *wait, uint8_t rs_joint, uint8_t check_end)
 {
@@ -290,70 +254,6 @@ static uint8_t Arm_WaitStill(Arm *arm, Arm_Stage *wait, uint8_t rs_joint, uint8_
     wait->last2 = rs_pos;
 
     return (wait->still >= 20U) || ((HAL_GetTick() - wait->tick) > 3000U);
-}
-
-// 存天空块：右臂走到位稳住 → 上吸盘吸 → 1 秒 → 右臂吸盘关 → 0.5 秒 → 右臂回零 → 右臂再开成吸取
-static void Arm_StoreSkyStage(void)
-{
-    if (store_wait.stage == 0U)
-        return;
-
-    if (store_wait.stage == 1U) // 等右臂 5010、RS00 稳住，末端插值也要走完
-    {
-        if (Arm_WaitStill(&right_arm, &store_wait, 2U, 1U) == 0U)
-            return;
-
-        Sky_Suction(1U); // 上吸盘吸取
-        store_wait.tick = HAL_GetTick();
-        store_wait.stage = 2U;
-        return;
-    }
-
-    if (store_wait.stage == 2U) // 1 秒后放开右臂吸盘，再等 100ms 全关
-    {
-        if (HAL_GetTick() - store_wait.tick < 1000U)
-            return;
-
-        Arm_Suction(&right_arm, 2U);
-        suction_off_flag = 1U;
-        suction_off_tick = HAL_GetTick();
-
-        store_wait.tick = HAL_GetTick();
-        store_wait.stage = 3U;
-        return;
-    }
-
-    if (store_wait.stage == 4U) // 退出：等右臂回到存块位稳住，末端插值也要走完
-    {
-        if (Arm_WaitStill(&right_arm, &store_wait, 2U, 1U) == 0U)
-            return;
-
-        Sky_Suction(2U); // 位置稳了先放开上吸盘，等 100ms 再全关
-        suction_off_flag = 1U;
-        suction_off_tick = HAL_GetTick();
-
-        store_wait.tick = HAL_GetTick();
-        store_wait.stage = 5U;
-        return;
-    }
-
-    if (store_wait.stage == 5U) // 退出：1.5 秒后回零
-    {
-        if (HAL_GetTick() - store_wait.tick < 1500U)
-            return;
-
-        Arm_Home(&right_arm);
-        up_state = eUpIdle;
-        store_wait.stage = 0U;
-        return;
-    }
-
-    if (HAL_GetTick() - store_wait.tick < 1500U) // 1.5 秒后回零位，再开成吸取状态
-        return;
-
-    Arm_Home(&right_arm);
-    Arm_Suction(&right_arm, 1U);
-    store_wait.stage = 0U;
 }
 
 // 吸地面1层块、存两个天空块状态下回零：5010、RS00 走稳再放末端，末端也稳了退状态
@@ -410,13 +310,28 @@ static void Arm_PutStage(void)
     Arm_InterpTo(&right_arm, &vertical_put_pos[4], 0x0CU);//末端 3、4 关节插值过去
 }
 
+//竖直预备：右臂 2、3、4 关节稳住、末端插值走完，再按误差插值抬关节1
+static void Arm_VerticalStage(void)
+{
+    if (vert_wait.stage == 0U)
+        return;
+
+    if (Arm_WaitStill(&right_arm, &vert_wait, 2U, 1U) == 0U)
+        return;
+
+    Arm_InterpTo(&right_arm, &vertical_pos[4], 0x01U);//关节1 从当前角度插值上去
+    right_arm.interp.ms = 1500U;//5010 抬高慢一点
+    vert_hold[right_arm.id] = 1U;
+
+    vert_wait.stage = 0U;
+}
+
 //三个分段状态机每拍走一次
 void Arm_StageTick(void)
 {
     Arm_GroundStage();
     Arm_PutStage();
-    Arm_StoreSkyStage();
-    Arm_LeftStoreStage();
+    Arm_VerticalStage();
 }
 
 void Up_Init(void)
@@ -519,9 +434,6 @@ void Arm_Suction_Off(void)
 
         if (right_arm.suction == 2U)
             Arm_Suction(&right_arm, 0U);
-
-        if (up_suction_flag == 2U) // 上吸盘同理
-            Sky_Suction(0U);
     }
 }
 
@@ -565,48 +477,28 @@ void Arm_HomeAll(void)
         Arm_Home(&left_arm);
         Arm_Home(&right_arm);
     }
-
-    if (up_state == eUpStoreSky) // 存块状态回零：停掉分段、退状态，上吸盘保持不动
-    {
-        store_wait.stage = 0U;
-        suction_off_flag = 0U; // 不许那个100毫秒全关再动气泵
-        up_state = eUpIdle;
-    }
 }
 
-//存天空块：进去，等右臂稳住再吸
-void Arm_EnterStoreSky(void)
-{
-    up_state = eUpStoreSky;
-    store_wait.stage = 1U;
-    store_wait.still = 0U;
-    store_wait.last1 = right_arm.joint1.pos;
-    store_wait.last2 = right_arm.joint2.feedback.pos_fed;
-    store_wait.tick = HAL_GetTick();
-
-    Arm_MoveTo(&right_arm, store_sky_pos);
-}
-
-//存天空块：退出，回存块位吸住，稳了放开上吸盘，再 1.5 秒回零
-void Arm_ExitStoreSky(void)
-{
-    store_wait.stage = 4U;
-    store_wait.still = 0U;
-    store_wait.last1 = right_arm.joint1.pos;
-    store_wait.last2 = right_arm.joint2.feedback.pos_fed;
-    store_wait.tick = HAL_GetTick();
-
-    Arm_MoveTo(&right_arm, store_sky_pos);
-    Arm_Suction(&right_arm, 1U);
-}
-
-//竖直排列预备：右臂关节2 和末端都按误差插值，到位后关节2 靠大 kp 保持
+//竖直排列预备：右臂 2、3、4 关节先走，稳了再抬关节1
 void Arm_EnterVertical(void)
 {
-    Arm_MoveTo(&left_arm, &vertical_pos[0]);
-    Arm_InterpTo(&right_arm, &vertical_pos[4], 0x0EU);//右臂 2、3、4 关节一起按误差插值
+    float pos[4];
 
+    Arm_MoveTo(&left_arm, &vertical_pos[0]);
+
+    pos[0] = right_arm.target[0];//关节1 先不动
+    pos[1] = vertical_pos[5];
+    pos[2] = vertical_pos[6];
+    pos[3] = vertical_pos[7];
+
+    Arm_InterpTo(&right_arm, pos, 0x0EU);//右臂 2、3、4 关节一起按误差插值
     vert_hold[right_arm.id] = 1U;
+
+    vert_wait.stage = 1U;
+    vert_wait.still = 0U;
+    vert_wait.last1 = right_arm.joint1.pos;
+    vert_wait.last2 = right_arm.joint2.feedback.pos_fed;
+    vert_wait.tick = HAL_GetTick();
 }
 
 //竖直放置：左臂 2、3、4 关节按误差插值
@@ -653,86 +545,3 @@ void Arm_Suction_Toggle(void)
     Arm_Suction(&right_arm, left_arm.suction); // 右臂跟着左臂切，存块状态也要能关
 }
 
-//左臂存块/取出：奇数次存、偶数次取出，只动左臂
-void Arm_LeftStore_Toggle(void)
-{
-    left_store_takeout = !left_store_takeout;
-
-    left_store.stage = 1U;
-    left_store.still = 0U;
-    left_store.last1 = left_arm.joint1.pos;
-    left_store.last2 = left_arm.joint2.feedback.pos_fed;
-    left_store.tick = HAL_GetTick();
-
-    Arm_MoveTo(&left_arm, left_store_pos);
-    HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);//一按下就置高，打开夹爪
-}
-
-static void Arm_LeftStoreStage(void)
-{
-    if (left_store.stage == 0U)
-    {
-        return;
-    }
-
-    if (left_store.stage == 1U)//等左臂到存块位
-    {
-        if (Arm_WaitStill(&left_arm, &left_store, 2U, 0U) == 0U)
-        {
-            return;
-        }
-
-        if (left_store_takeout == 0U)//存：关吸盘开真空阀放块，再关夹爪
-        {
-            Arm_Suction(&left_arm, 2U);
-            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);//低电平关夹爪
-            left_store.tick = HAL_GetTick();
-            left_store.stage = 2U;
-        }
-        else//取：开吸盘吸住，再打开夹爪
-        {
-            Arm_Suction(&left_arm, 1U);
-            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);//高电平打开夹爪
-            left_store.tick = HAL_GetTick();
-            left_store.stage = 3U;
-        }
-        return;
-    }
-
-    if (left_store.stage == 2U)//存：100ms 后回零，再重新吸住
-    {
-        if (HAL_GetTick() - left_store.tick < 100U)
-        {
-            return;
-        }
-
-        Arm_Home(&left_arm);
-        Arm_Suction(&left_arm, 1U);//回零后重新打开吸盘
-        left_store.stage = 0U;
-        return;
-    }
-
-    if (left_store.stage == 3U)//取出：1 秒后回零
-    {
-        if (HAL_GetTick() - left_store.tick < 1000U)
-        {
-            return;
-        }
-
-        Arm_Home(&left_arm);
-        left_store.tick = HAL_GetTick();
-        left_store.stage = 4U;
-        return;
-    }
-
-    if (left_store.stage == 4U)//取出：回零 1 秒后关 PD0
-    {
-        if (HAL_GetTick() - left_store.tick < 1000U)
-        {
-            return;
-        }
-
-        HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);//PD0 低电平关闭夹爪
-        left_store.stage = 0U;
-    }
-}

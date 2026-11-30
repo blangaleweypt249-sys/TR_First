@@ -1,0 +1,28 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Keil: Build DJI2006_Slave",
+            "type": "process",
+            "command": "${config:keil.uv4Path}",
+            "args": [
+                "-b",
+                "${workspaceFolder}/MDK-ARM/DJI2006_Slave.uvprojx",
+                "-j0"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/MDK-ARM"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            },
+            "problemMatcher": []
+        }
+    ]
+}

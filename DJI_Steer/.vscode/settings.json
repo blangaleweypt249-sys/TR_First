@@ -1,3 +1,4 @@
 {
+    "keil.uv4Path": "D:/keil5/core/UV4/UV4.exe",
     "cmake.sourceDirectory": "D:/demo_wp/TR_First/DJI_Steer/Drivers/CMSIS/DSP/Source/TransformFunctions"
 }

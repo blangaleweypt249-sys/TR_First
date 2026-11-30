@@ -23,11 +23,14 @@ static void Periph_Init(void)
 
     Leg_Init();
 
-    pid_init(&pid_CarAnale, 0.0f, 8.5f, 0.3f, 0.2f, 6.0f, 1.0f, 0.02f);
+    pid_init(&pid_CarAnale, 0.0f, 7.0f, 0.0f, 15.0f, 6.0f, 0.0f, 0.01f);
     //左侧 DT35 定距：pid 输出是 mm/s，函数里再除 1000 变 m/s
-    pid_init(&pid_dt35_left, 0.2f, 5.0f, 0.00f, 0.00f, 3000.0f, 10.0f, 3.0f);
+    pid_init(&pid_dt35_left, 0.0f, 5.0f, 0.0f, 0.2f, 3000.0f, 10.0f, 2.0f);
+    pid_init(&pid_dt35_front, 0.0f, 5.0f, 0.0f, 0.2f, 4500.0f, 10.0f, 2.0f);
 
     W25Q128_Init(&w25q128, &hspi6, SPI6_NSS_GPIO_Port, SPI6_NSS_Pin);
+
+    WS2812B_Init(&ws2812b, LED_GPIO_Port, LED_Pin);//灯带 PC6
 
     FDCAN1_Init();
     FDCAN2_Init();

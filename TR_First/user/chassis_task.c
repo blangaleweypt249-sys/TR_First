@@ -31,6 +31,33 @@ static void chassis_speed_key(void)
     }
 }
 
+//速度太小舵轮起不来
+static void Speed_Min(Speed *speed)
+{
+    if (speed->vx > 0.01f && speed->vx < 0.03f)
+        speed->vx = 0.04f;
+    else if (speed->vx < -0.01f && speed->vx > -0.03f)
+        speed->vx = -0.04f;
+
+    if (speed->vy > 0.01f && speed->vy < 0.03f)
+        speed->vy = 0.04f;
+    else if (speed->vy < -0.01f && speed->vy > -0.03f)
+        speed->vy = -0.04f;
+
+    // if (speed->vw > 0.02f && speed->vw < 0.1f)
+    //     speed->vw = 0.12f;
+    //     else if(speed->vw < 0.02f && speed->vw > 0.0f)
+    //     {
+    //         speed->vw = 0.0f;
+    //     }
+    // if (speed->vw < -0.02f && speed->vw > -0.1f)
+    //     speed->vw = -0.12f;
+    //     else if(speed->vw > -0.02f && speed->vw < 0.0f)
+    //     {
+    //         speed->vw = 0.0f;
+    //     }
+}
+
 void ChassisTask(void *argument)
 {
     static uint32_t tick;
@@ -60,19 +87,30 @@ void ChassisTask(void *argument)
         }
         car_angle.actual_angle = Imu_angle;
         car_angle_key();
+        Locate_Key();//PE1 天空块定位、PE0 灵石定位
         //if (!handle_lock)
             //Located_By_Left_DT35(&dt35_left, &world_speed, Imu_angle);//左侧 DT35 定距 500mm
         //World_to_body(&world_speed, &body_speed, Imu_angle);
         if (!handle_lock)//锁车不跟姿态，helm_calculate 走静止分支
         {
+            Locate_Run(&body_speed);//定距只改左右，前后还是摇杆
+            Left_Cbf(&dt35_left, &body_speed);//左侧防撞
             car_angle_maintain(&body_speed, &car_angle);
+            Speed_Min(&body_speed);//速度太小舵轮起不来，给个最小速度
         }
         helm_calculate(&body_speed, &helm_chassis);
 
         //hfdcan1 上只有这 8 台：4 个舵 + 4 个轮，算完立刻发
         for (uint8_t i = 0; i < 4; i++)
         {
-            DJI_Position(&helm_motor[i], helm_chassis.set_angle[i]);
+            if (Helm_Stall_Check(&helm_motor[i], i))
+            {
+                DJI_Stop(&helm_motor[i]);//堵转，立刻 0 电流
+            }
+            else
+            {
+                DJI_Position(&helm_motor[i], helm_chassis.set_angle[i]);
+            }
         }
         for (uint8_t i = 0; i < 4; i++)
         {

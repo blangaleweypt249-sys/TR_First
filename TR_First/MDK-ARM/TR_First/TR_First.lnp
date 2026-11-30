@@ -72,6 +72,7 @@
 "tr_first\interpolation.o"
 "tr_first\stp_23l.o"
 "tr_first\pid.o"
+"tr_first\ws2812b.o"
 "tr_first\vofa.o"
 "tr_first\wplib.o"
 --strict --scatter "TR_First\TR_First.sct"

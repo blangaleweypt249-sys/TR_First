@@ -1,0 +1,23 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "监视主控(4路)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/tools/dji_monitor.py",
+            "args": ["--mode", "master", "--probe", "7a228e54"],
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "监视4号舵板",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/tools/dji_monitor.py",
+            "args": ["--mode", "slave", "--probe", "LU_2022_8888"],
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ]
+}

@@ -61,6 +61,7 @@ typedef struct
     int32_t total_encoder;
     int16_t speed_rpm;
     int16_t torque;
+    uint8_t temperature;        // 电机温度 ℃
 
     float angle;                // 输出轴角度 单位：度
     float zero_offset;          // 偏置角 单位：度

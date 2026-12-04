@@ -10,7 +10,7 @@ static void Key_Detect(void)
     {
         if (handle_data.num[0] == 0U)
             return;
-        for (uint8_t i = 0U; i < 33U; i++)
+        for (uint8_t i = 0U; i < 22U; i++)
             handle_key[i].state = handle_key[i].key;
         handle_switch_init = 1U;
         return;

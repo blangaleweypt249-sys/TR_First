@@ -22,6 +22,9 @@ typedef enum
     DJI_sign_zero   //标零，当前位置记为零点
 } DJI_Mode;
 
+// 从机状态位，和 DJI_Steer 的 DJI.h 对齐
+#define DJI_ZEROED 0x02U    // 这一轮已经标过零
+
 typedef struct
 {
     FDCAN_HandleTypeDef *hfdcan;

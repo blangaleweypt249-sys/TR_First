@@ -1,99 +1,84 @@
 #include "Up_control.h"
-#include "Handle.h"
 
-// 标零标志位(1时停止运控手动摆好)
-uint8_t arm_set_home;
-volatile uint8_t M5010_pos_flag; //200ms 读一次大臂位置
-// 调试滑台位置用
-float slide_pos;
-
+/*--------------------------------- 句柄 ---------------------------------*/
 Arm left_arm;
 Arm right_arm;
-Up_State up_state;
 
-static uint8_t suction_off_flag;                         // 放下之后等一会全关
+static Up_State up_state;
+
+//按 id 索引：0 左臂 1 右臂
+static Arm *const arm_list[2] = {&left_arm, &right_arm};
+
+//1: 只标零，把臂摆到零位烧一次，标完改回 0 再烧
+static uint8_t arm_set_home;
+
+//放下之后等一会全关
+static uint8_t suction_off_flag;
 static uint32_t suction_off_tick;
-static uint8_t vert_hold[2];                             // 1 = 这一臂在竖直动作，关节2 换大 kp
-static Arm_Stage ground_home[2];                         // 吸地面1层块回零分段：0 左臂 1 右臂
-static Arm_Stage put_wait;                               // PE0 右臂放置分段：0 空闲 1 等 5010/RS00 稳住
-static Arm_Stage vert_wait;                              // 竖直预备分段：0 空闲 1 等 2、3、4 关节稳住再抬关节1
-static Arm *const arm_list[2] = {&left_arm, &right_arm}; // 按 id 索引
-// 吸块位置：前 4 个左臂、后 4 个右臂
-// 吸取1层地块(从前面抓)
-const float suck_block_pos[8] =
+
+//回零：0 空闲 1 等大臂1、2 2 等末端3、4 3 已稳
+static uint8_t home_step[2];
+static Arm_Wait home_wait[2];
+
+//竖直摆放：0 空闲 1 等2、3、4 2 等抬关节1 3 等末端放完
+static uint8_t vert_step;
+static Arm_Wait vert_wait;
+
+//普通取放收尾
+static Arm_Wait action_wait[2];
+
+/*-------------------------------- 姿态表 ---------------------------------*/
+//关节 1~4 目标：关节1 单位度，关节2~4 弧度；第一维 0 左臂 1 右臂
+
+//吸取1层地块(从前面抓)
+const float suck_block_pos[2][4] =
 {
-    -150.0f, -1.08f, -0.00f,  0.95f,
-    138.0f,  1.16f, -0.00f, 1.32f,
+    {-150.0f, -1.08f, -0.00f, 0.95f},
+    {139.0f, 1.1f, -0.05f, 1.38f},
 };
 
-// 吸球位置：只有左臂动
+//吸球位置：只有左臂动
 const float suck_ball_pos[4] =
 {
     -66.0f, -0.73f, -0.00f, -1.05f,
 };
 
-// 取球完毕：只有左臂动 1
+//取球完毕：只有左臂动 1
 const float ball_done_pos[4] =
 {
     -66.0f, -0.73f, -0.123f, 0.00f,
 };
 
-// 取两个天空块(横着吸) 1 左臂稍微往右一点吸取
-const float sky_block_pos[8] =
+//取两个天空块(横着吸) 1 左臂稍微往右一点吸取
+const float sky_block_pos[2][4] =
 {
-    -163.0f, -1.0f, 0.05f, 1.2f,
-    151.0f, 1.05f, -0.009f, 1.55f,
+    {-163.0f, -1.0f, 0.05f, 1.2f},
+    {151.0f, 1.05f, -0.009f, 1.55f},
 };
 
-// 竖直放置等待
-const float vertical_pos[8] =
+//竖直放置等待
+const float vertical_pos[2][4] =
 {
-    -143.0f, -0.35f, -0.00f,  1.48f,
-    103.0f, 1.75f, -1.7f, 1.90f,
+    {-143.0f, -0.35f, -0.00f, 1.48f},
+    {103.0f, 1.75f, -1.7f, 1.90f},
 };
 
-// 竖直放置
-const float vertical_put_pos[8] =
+//竖直放置：只有右臂
+const float vertical_put_pos[4] =
 {
-    -143.0f, -0.35f, -0.00f,  1.48f,
-    103.0f, 1.75f, -1.7f, -1.34f,
+    103.0f, 1.75f, -1.7f, -1.36f,
 };
 
-// 吸取二层地块 1
-const float layer2_pos[8] =
+//吸取二层地块 1
+const float layer2_pos[2][4] =
 {
-    -85.8f, -0.62f, -0.045f, 0.31f,
-    72.5f, 0.6f, 0.0f, 0.75f,
+    {-85.8f, -0.62f, -0.0f, 0.31f},
+    {72.5f, 0.6f, -0.05f, 0.75f},
 };
 
-// TIM7 每 10ms 调一次，只置读位置标志，CAN 帧在 ArmTask 里发
-void Arm_PollTimer(void)
-{
-    static uint8_t div;
+/*------------------------------ 单臂基础动作 ------------------------------*/
 
-    if (++div >= 20U) // 200ms 读一次位置
-    {
-        div = 0U;
-        M5010_pos_flag = 1U;
-    }
-}
-
-// 插值时长按位置误差算：五次多项式峰值速度是 1.875*Δ/T，
-// 按 2.7rad/s 算 T(ms)=700*Δ，再限在 0.25~1.5 秒
-static uint32_t Arm_InterpMs(float err)
-{
-    uint32_t t_ms = (uint32_t)(900.0f * fabsf(err));
-
-    if (t_ms < 250U)
-        t_ms = 250U;
-
-    if (t_ms > 1500U)
-        t_ms = 1500U;
-
-    return t_ms;
-}
-
-// 关节当前位置：索引 0~3
+//关节当前位置：索引 0~3
 static float Arm_JointPos(Arm *arm, uint8_t i)
 {
     if (i == 0U)
@@ -106,320 +91,127 @@ static float Arm_JointPos(Arm *arm, uint8_t i)
     return arm->joint4.feedback.pos_fed;
 }
 
-// 只改目标：清掉插值和竖直刚度，不启动插值
-static void Arm_SetTarget(Arm *arm, const float *pos)
+//改目标：4 个关节直接到位，不插值
+void Arm_MoveTo(Arm *arm, const float *pos)
 {
-    vert_hold[arm->id] = 0U;
-    arm->interp.mask = 0U;
-    if (arm == &right_arm)//有新动作就不等抬关节1了
-        vert_wait.stage = 0U;
+    arm->vertical = 0U;
+    arm->interp.ms = 0U;
+
     arm->target[0] = pos[0];
     arm->target[1] = pos[1];
     arm->target[2] = pos[2];
     arm->target[3] = pos[3];
+
+    if (arm == &right_arm) //右臂有新动作，就不等抬关节1了
+        vert_step = 0U;
 }
 
-// 掩码置位的关节按误差插值到 pos，其余关节直接到位
-static void Arm_InterpTo(Arm *arm, const float *pos, uint8_t mask)
+//回零：4 个关节目标都置 0
+void Arm_Home(Arm *arm)
+{
+    float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    Arm_MoveTo(arm, zero);
+}
+
+//按误差插值到 pos：4 个关节一起走一条曲线，时长取最大关节误差
+static void Arm_InterpTo(Arm *arm, const float *pos)
 {
     float err = 0.0f;
+    float ms;
 
-    Arm_SetTarget(arm, pos);
+    Arm_MoveTo(arm, pos); //先把目标改掉，插值时长下面再定
 
     for (uint8_t i = 0U; i < 4U; i++)
     {
-        float cur, e;
+        float cur = Arm_JointPos(arm, i);
+        float e = fabsf(pos[i] - cur);
 
-        if (((mask >> i) & 0x01U) == 0U)
-            continue;
-
-        cur = Arm_JointPos(arm, i);
-        Interpolation_Init(&arm->interp.joint[i]);//从现在这一拍重新起曲线
+        Interpolation_Init(&arm->interp.joint[i]); //从现在这一拍重新起曲线
         arm->interp.last[i] = cur;
 
-        e = fabsf(pos[i] - cur);
-        if (i == 0U)//关节1 是度，换成弧度和其它关节比
+        if (i == 0U) //关节1 是度，换成弧度和其它关节比
             e *= PI / 180.0f;
 
         if (e > err)
             err = e;
     }
 
-    arm->interp.ms = Arm_InterpMs(err);
-    arm->interp.mask = mask;
+    //五次多项式峰值速度是 1.875*Δ/T，按 2.7rad/s 算 T(ms)=900*Δ，限 0.25~1.5 秒
+    ms = 900.0f * err;
+
+    if (ms < 250.0f)
+        ms = 250.0f;
+
+    if (ms > 1500.0f)
+        ms = 1500.0f;
+
+    arm->interp.ms = (uint16_t)ms;
 }
 
-// 一个臂 4 个关节串着发：先按掩码把目标插值到这一拍的位置，再依次下发
+//一个臂 4 个关节串着发：先算出这一拍的位置，再依次下发
 void Arm_Send(Arm *arm)
 {
     float cmd[4];
-    uint8_t mask = arm->interp.mask;
+    uint8_t interp;
+
+    if (arm_set_home) //标零模式只发标零帧，不动电机
+        return;
+
+    interp = (arm->interp.ms != 0U) ? 1U : 0U;
 
     for (uint8_t i = 0U; i < 4U; i++)
     {
-        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i],
-                                               arm->target[i],
-                                               (mask >> i) & 0x01U, arm->interp.ms);
+        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i],arm->target[i], interp, arm->interp.ms);
         arm->interp.last[i] = cmd[i];
-
-        //这一路走完就把对应的位清掉
-        if (((mask >> i) & 0x01U) != 0U && !arm->interp.joint[i].state)
-            mask &= (uint8_t)~(1U << i);
     }
-    arm->interp.mask = mask;
 
     MG5010E_SpeedPos(&arm->joint1, cmd[0], 17.0f);
 
     //竖直动作里右臂关节2 换现在这套 kp/kd，其他动作和回零都用旧参数 27/4
-    RS00_Mit(&arm->joint2, 0, cmd[1], 0,
-             vert_hold[arm->id] ? 50.0f : 27.0f, vert_hold[arm->id] ? 5.0f : 4.0f, 0, 0);
+    RS00_Mit(&arm->joint2, 0, cmd[1], 0, arm->vertical ? 50.0f : 27.0f, arm->vertical ? 5.0f : 4.0f, 0, 0);
 
     RS05_Mit(&arm->joint3, 0, cmd[2], 0, 18, 2, 0, 0);
     RS05_Mit(&arm->joint4, 0, cmd[3], 0, 25, 2, 0, 0);
+
+    if (arm->has_slide) //右臂底座滑台，和关节一起发
+        DJI_Position(&arm->slide, arm->slide_target);
 }
 
-//改目标：直接到位，不插值
-void Arm_MoveTo(Arm *arm, const float *pos)
-{
-    Arm_SetTarget(arm, pos);
-}
+/*-------------------------------- 末端气路 -------------------------------*/
 
-//回零：直接到 0，不插值
-void Arm_Home(Arm *arm)
-{
-    float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-
-    Arm_SetTarget(arm, zero);
-}
-
-void Arm_SuckBlock(Arm *arm)
-{
-    Arm_MoveTo(arm, &suck_block_pos[arm->id * 4U]);
-}
-
-// 吸取：气泵开、真空阀关
-void Arm_Suck(Arm *arm)
+//吸取：气泵开、真空阀关
+static void Arm_Suck(Arm *arm)
 {
     HAL_GPIO_WritePin(arm->pump_port, arm->pump_pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(arm->vac_port, arm->vac_pin, GPIO_PIN_RESET);
 }
 
-// 放下：气泵关、真空阀开
-void Arm_Release(Arm *arm)
+//放下：气泵关、真空阀开
+static void Arm_Release(Arm *arm)
 {
     HAL_GPIO_WritePin(arm->pump_port, arm->pump_pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(arm->vac_port, arm->vac_pin, GPIO_PIN_SET);
 }
 
-// 全关
-void Arm_Off(Arm *arm)
+//全关
+static void Arm_Off(Arm *arm)
 {
     HAL_GPIO_WritePin(arm->pump_port, arm->pump_pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(arm->vac_port, arm->vac_pin, GPIO_PIN_RESET);
 }
 
-// 0 全关 1 吸取 2放下
+//0 全关 1 吸取 2 放下
 void Arm_Suction(Arm *arm, uint8_t cmd)
 {
     arm->suction = cmd;
 
     if (cmd == 1U)
-    {
         Arm_Suck(arm);
-    }
     else if (cmd == 2U)
-    {
         Arm_Release(arm);
-    }
     else
-    {
         Arm_Off(arm);
-    }
-}
-
-// 等两个关节稳住：5010 看 joint1，RS 看 joint2 或 joint3；
-static uint8_t Arm_WaitStill(Arm *arm, Arm_Stage *wait, uint8_t rs_joint, uint8_t check_end)
-{
-    float rs_pos = (rs_joint == 3U) ? arm->joint3.feedback.pos_fed : arm->joint2.feedback.pos_fed;
-
-    // 5010 单位度、RS00/RS05 单位弧度，一拍变化小于这个只当没动
-    if (fabsf(arm->joint1.pos - wait->last1) < 0.05f &&
-        fabsf(rs_pos - wait->last2) < 0.002f &&
-        (check_end == 0U || arm->interp.mask == 0U))
-        wait->still++;
-    else
-        wait->still = 0U;
-
-    wait->last1 = arm->joint1.pos;
-    wait->last2 = rs_pos;
-
-    return (wait->still >= 20U) || ((HAL_GetTick() - wait->tick) > 3000U);
-}
-
-// 吸地面1层块、存两个天空块状态下回零：5010、RS00 走稳再放末端，末端也稳了退状态
-static void Arm_GroundStage(void)
-{
-    if (up_state != eUpSuckGround1 && up_state != eUpStoreSky2)
-        return;
-
-    for (uint8_t i = 0; i < 2U; i++)
-    {
-        if (ground_home[i].stage == 0U || ground_home[i].stage == 3U)
-            continue;
-
-        if (ground_home[i].stage == 1U) // 连续稳 20 拍或者超时 3 秒就放末端
-        {
-            if (Arm_WaitStill(arm_list[i], &ground_home[i], 2U, 0U) == 0U)
-                continue;
-
-            arm_list[i]->target[2] = 0.0f; // 末端再回零
-            arm_list[i]->target[3] = 0.0f;
-
-            ground_home[i].still = 0U;
-            ground_home[i].last1 = arm_list[i]->joint1.pos;
-            ground_home[i].last2 = arm_list[i]->joint3.feedback.pos_fed;
-            ground_home[i].tick = HAL_GetTick();
-            ground_home[i].stage = 2U;
-            continue;
-        }
-
-        // 末端走稳了就算这一臂回零完成
-        if (Arm_WaitStill(arm_list[i], &ground_home[i], 3U, 0U) != 0U)
-            ground_home[i].stage = 3U;
-    }
-
-    if (ground_home[0].stage == 3U && ground_home[1].stage == 3U) // 两臂都稳了退状态
-    {
-        ground_home[0].stage = 0U;
-        ground_home[1].stage = 0U;
-        up_state = eUpIdle;
-    }
-}
-
-// PE0 右臂竖直放置：先让 5010、RS00 走到稳，末端再插值过去
-static void Arm_PutStage(void)
-{
-    if (put_wait.stage == 0U)
-        return;
-
-    // 连续稳 20 拍或者超时 3 秒就放末端
-    if (Arm_WaitStill(&right_arm, &put_wait, 2U, 0U) == 0U)
-        return;
-
-    put_wait.stage = 0U;
-    Arm_InterpTo(&right_arm, &vertical_put_pos[4], 0x0CU);//末端 3、4 关节插值过去
-}
-
-//竖直预备：右臂 2、3、4 关节稳住、末端插值走完，再按误差插值抬关节1
-static void Arm_VerticalStage(void)
-{
-    if (vert_wait.stage == 0U)
-        return;
-
-    if (Arm_WaitStill(&right_arm, &vert_wait, 2U, 1U) == 0U)
-        return;
-
-    Arm_InterpTo(&right_arm, &vertical_pos[4], 0x01U);//关节1 从当前角度插值上去
-    right_arm.interp.ms = 1500U;//5010 抬高慢一点
-    vert_hold[right_arm.id] = 1U;
-
-    vert_wait.stage = 0U;
-}
-
-//三个分段状态机每拍走一次
-void Arm_StageTick(void)
-{
-    Arm_GroundStage();
-    Arm_PutStage();
-    Arm_VerticalStage();
-}
-
-void Up_Init(void)
-{
-    arm_set_home = 0; // 1: 只标零，把臂摆到零位烧一次，标完改回 0 再烧
-
-    left_arm.id = 0U;
-    right_arm.id = 1U;
-
-    // 关节1 大臂第一个电机
-    MG5010E_Init(&left_arm.joint1, &hfdcan3, 1, 36.0f);
-    MG5010E_Init(&right_arm.joint1, &hfdcan3, 2, 36.0f);
-
-    // 上电先清一次电机故障标志
-    MG5010E_ClearError(&left_arm.joint1);
-    MG5010E_ClearError(&right_arm.joint1);
-
-    // 关节2 大臂第二个电机，防止鬼蓄标零
-    RS00_Init(&left_arm.joint2, 1, &hfdcan3, 23, mit);
-    RS00_Init(&right_arm.joint2, 1, &hfdcan3, 40, mit);
-
-    // 关节3 小臂 / 关节4 腕
-    RS05_Init(&left_arm.joint3, arm_set_home, &hfdcan3, 14, mit);
-    RS05_Init(&right_arm.joint3, arm_set_home, &hfdcan3, 22, mit);
-    RS05_Init(&left_arm.joint4, arm_set_home, &hfdcan3, 25, mit);
-    RS05_Init(&right_arm.joint4, arm_set_home, &hfdcan3, 24, mit);
-
-    // 先固定等 500ms 再使能
-    osDelay(500);
-
-    // 0x9B 只清错误，不会把处于关闭状态的电机切回运行状态。
-    // 上电阶段重复发送，避免单帧因总线竞争或电机尚未启动而丢失。
-    for (uint8_t retry = 0U; retry < 3U; retry++)
-    {
-        MG5010E_ClearError(&left_arm.joint1);
-        osDelay(5);
-        MG5010E_ClearError(&right_arm.joint1);
-        osDelay(5);
-        MG5010E_Enable(&left_arm.joint1);
-        osDelay(5);
-        MG5010E_Enable(&right_arm.joint1);
-        osDelay(5);
-    }
-
-    RS00_Enable(&left_arm.joint2);
-    osDelay(1);
-    RS00_Enable(&right_arm.joint2);
-    osDelay(1);
-    RS05_Enable(&left_arm.joint3);
-    osDelay(1);
-    RS05_Enable(&right_arm.joint3);
-    osDelay(1);
-    RS05_Enable(&left_arm.joint4);
-    osDelay(1);
-    RS05_Enable(&right_arm.joint4);
-    osDelay(1);
-
-    // 右臂底座 2006 滑台，和腿共用 board 6
-    DJI_Init(&right_arm.slide, &hfdcan2, DJI_M2006, 6, 3);
-
-    DJI_SignZero(&right_arm.slide);
-    right_arm.has_slide = 1U;
-
-    if (arm_set_home == 1) // MG5010 把当前位置设成原点，断电重上电才生效
-    {
-        MG5010E_SetOrigin(&left_arm.joint1);
-        osDelay(50);
-        MG5010E_SetOrigin(&right_arm.joint1);
-        osDelay(50);
-    }
-
-    // 末端气路
-    left_arm.pump_port = GPIOA;
-    left_arm.pump_pin = GPIO_PIN_8; // 左气泵
-    left_arm.vac_port = GPIOC;
-    left_arm.vac_pin = GPIO_PIN_11; // 左真空阀
-
-    right_arm.pump_port = GPIOC;
-    right_arm.pump_pin = GPIO_PIN_9; // 右气泵
-    right_arm.vac_port = GPIOC;
-    right_arm.vac_pin = GPIO_PIN_10; // 右真空阀
-
-    Arm_Off(&left_arm);
-    Arm_Off(&right_arm);
-
-    // 上电即回零
-    Arm_Home(&left_arm);
-    Arm_Home(&right_arm);
 }
 
 //放下之后 100ms 把气泵和真空阀全关，只关还停在放下的那一侧
@@ -437,39 +229,203 @@ void Arm_Suction_Off(void)
     }
 }
 
-/* ====================================== 按键用到的动作入口 ====================================== */
+/*------------------------------ 分段状态机 -------------------------------*/
+
+//一个关节这一拍稳没稳：变化小于阈值算没动，连续 20 拍算稳
+static uint8_t Arm_JointStill(Arm *arm, uint8_t joint, Arm_JointWait *wait)
+{
+    float pos = Arm_JointPos(arm, joint);
+    float tol = (joint == 0U) ? 0.05f : 0.002f; //关节1 是度，其它是弧度
+
+    if (fabsf(pos - wait->last_pos) < tol)
+        wait->still++;
+    else
+        wait->still = 0U;
+
+    wait->last_pos = pos;
+
+    return (wait->still >= 20U) ? 1U : 0U;
+}
+
+//重新开始等：4 个关节都从现在这一拍记
+static void Arm_WaitBegin(Arm *arm, Arm_Wait *wait)
+{
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        wait->joint[i].still = 0U;
+        wait->joint[i].last_pos = Arm_JointPos(arm, i);
+    }
+
+    wait->tick = HAL_GetTick();
+}
+
+//4 个关节都稳了没有；从开始等算起 3 秒还没稳就不等了
+static uint8_t Arm_AllStill(Arm *arm, Arm_Wait *wait)
+{
+    uint8_t still = 1U;
+
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        if (Arm_JointStill(arm, i, &wait->joint[i]) == 0U)
+            still = 0U;
+    }
+
+    if (still != 0U)
+        return 1U;
+
+    return ((HAL_GetTick() - wait->tick) > 3000U) ? 1U : 0U;
+}
+
+//回零：大臂 1、2 先回 0，稳住再让末端 3、4 回 0
+static void Arm_HomeStage(void)
+{
+    for (uint8_t i = 0U; i < 2U; i++)
+    {
+        if (home_step[i] == 0U || home_step[i] == 3U) //没在回零 / 已经回完
+            continue;
+
+        if (Arm_AllStill(arm_list[i], &home_wait[i]) == 0U)
+            continue;
+
+        if (home_step[i] == 1U) //大臂稳了，末端再回零
+        {
+            arm_list[i]->target[2] = 0.0f;
+            arm_list[i]->target[3] = 0.0f;
+            home_step[i] = 2U;
+            Arm_WaitBegin(arm_list[i], &home_wait[i]);
+            continue;
+        }
+
+        home_step[i] = 3U; //末端也稳了
+    }
+
+    if (home_step[0] == 3U && home_step[1] == 3U) //两臂都回完
+    {
+        home_step[0] = 0U;
+        home_step[1] = 0U;
+        up_state = eUpIdle;
+    }
+}
+
+//普通取放开场：两臂都从当前这拍重新等
+static void Arm_ActionBegin(void)
+{
+    Arm_WaitBegin(&left_arm, &action_wait[0]);
+    Arm_WaitBegin(&right_arm, &action_wait[1]);
+}
+
+//普通取放：两臂都稳了回空闲
+static void Arm_ActionStage(void)
+{
+    if (Arm_AllStill(&left_arm, &action_wait[0]) == 0U)
+        return;
+
+    if (Arm_AllStill(&right_arm, &action_wait[1]) == 0U)
+        return;
+
+    up_state = eUpIdle;
+}
+
+//竖直摆放：先 2、3、4 稳，再抬关节1 稳，最后末端放下来
+static void Arm_VerticalStage(void)
+{
+    if (vert_step == 0U)
+        return;
+
+    if (Arm_AllStill(&right_arm, &vert_wait) == 0U)
+        return;
+
+    if (vert_step == 1U) //2、3、4 稳了，抬关节1
+    {
+        Arm_InterpTo(&right_arm, vertical_pos[1]);
+        right_arm.interp.ms = 1800U; //5010 慢一点
+        right_arm.vertical = 1U;
+
+        vert_step = 2U;
+        Arm_WaitBegin(&right_arm, &vert_wait);
+        return;
+    }
+
+    if (vert_step == 2U) //关节1 抬稳了，末端放下来
+    {
+        Arm_InterpTo(&right_arm, vertical_put_pos);
+
+        vert_step = 3U;
+        Arm_WaitBegin(&right_arm, &vert_wait);
+        return;
+    }
+
+    vert_step = 0U; //末端也稳了，收工
+    up_state = eUpIdle;
+}
+
+//状态机每拍走一次：看 up_state 决定跑哪一路
+void Arm_StageTick(void)
+{
+    if (up_state == eUpGround1 || up_state == eUpSuckSky2)
+        Arm_HomeStage();
+    else if (up_state == eUpGround2 || up_state == eUpSpirit)
+        Arm_ActionStage();
+    else if (up_state == eUpVertical)
+    {
+        Arm_VerticalStage();
+    }
+}
+
+/*------------------------------ 按键动作入口 ------------------------------*/
 
 //吸地面1层块：两臂一起
 void Arm_SuckGround1(void)
 {
-    up_state = eUpSuckGround1;
-    ground_home[0].stage = 0U;
-    ground_home[1].stage = 0U;
-    Arm_SuckBlock(&left_arm);
-    Arm_SuckBlock(&right_arm);
+    up_state = eUpGround1;
+    home_step[0] = 0U;
+    home_step[1] = 0U;
+    Arm_MoveTo(&left_arm, suck_block_pos[0]);
+    Arm_MoveTo(&right_arm, suck_block_pos[1]);
 }
 
-//回零：动作做到一半时先等 5010、RS00 走稳再放末端
+//取二个天空块：两臂一起，状态和原来存天空块一样一直保持
+void Arm_SuckSky2(void)
+{
+    up_state = eUpSuckSky2;
+    Arm_MoveTo(&left_arm, sky_block_pos[0]);
+    Arm_MoveTo(&right_arm, sky_block_pos[1]);
+}
+
+//取大地二层块：两臂一起
+void Arm_SuckGround2(void)
+{
+    up_state = eUpGround2;
+    Arm_ActionBegin();
+    Arm_MoveTo(&left_arm, layer2_pos[0]);
+    Arm_MoveTo(&right_arm, layer2_pos[1]);
+}
+
+//取灵石：只有左臂动
+void Arm_SuckSpirit(void)
+{
+    up_state = eUpSpirit;
+    Arm_ActionBegin();
+    Arm_MoveTo(&left_arm, suck_ball_pos);
+}
+
+//回零：取块做到一半时先等大臂稳住再放末端
 void Arm_HomeAll(void)
 {
-    if (up_state == eUpSuckGround1 || up_state == eUpStoreSky2)
+    if (up_state == eUpGround1 || up_state == eUpSuckSky2)
     {
-        for (uint8_t i = 0; i < 2U; i++)
+        for (uint8_t i = 0U; i < 2U; i++)
         {
             float pos[4];
 
-            ground_home[i].stage = 1U;
-            ground_home[i].still = 0U;
-            ground_home[i].last1 = arm_list[i]->joint1.pos;
-            ground_home[i].last2 = arm_list[i]->joint2.feedback.pos_fed;
-            ground_home[i].tick = HAL_GetTick();
-
             pos[0] = 0.0f;
             pos[1] = 0.0f;
-            pos[2] = arm_list[i]->joint3.feedback.pos_fed;//末端先保持
+            pos[2] = arm_list[i]->joint3.feedback.pos_fed; //末端先保持
             pos[3] = arm_list[i]->joint4.feedback.pos_fed;
 
-            Arm_SetTarget(arm_list[i], pos);//回零直接到位，不插值
+            home_step[i] = 1U;
+            Arm_WaitBegin(arm_list[i], &home_wait[i]);
+            Arm_MoveTo(arm_list[i], pos); //回零直接到位
         }
     }
     else
@@ -479,56 +435,73 @@ void Arm_HomeAll(void)
     }
 }
 
-//竖直排列预备：右臂 2、3、4 关节先走，稳了再抬关节1
+//竖直摆放：两臂先摆到等待位，稳了右臂抬关节1，再放末端
 void Arm_EnterVertical(void)
 {
     float pos[4];
 
-    Arm_MoveTo(&left_arm, &vertical_pos[0]);
+    up_state = eUpVertical;
 
-    pos[0] = right_arm.target[0];//关节1 先不动
-    pos[1] = vertical_pos[5];
-    pos[2] = vertical_pos[6];
-    pos[3] = vertical_pos[7];
+    Arm_MoveTo(&left_arm, vertical_pos[0]);
 
-    Arm_InterpTo(&right_arm, pos, 0x0EU);//右臂 2、3、4 关节一起按误差插值
-    vert_hold[right_arm.id] = 1U;
+    pos[0] = right_arm.target[0]; //关节1 先不动
+    pos[1] = vertical_pos[1][1];
+    pos[2] = vertical_pos[1][2];
+    pos[3] = vertical_pos[1][3];
 
-    vert_wait.stage = 1U;
-    vert_wait.still = 0U;
-    vert_wait.last1 = right_arm.joint1.pos;
-    vert_wait.last2 = right_arm.joint2.feedback.pos_fed;
-    vert_wait.tick = HAL_GetTick();
+    Arm_InterpTo(&right_arm, pos); //右臂 2、3、4 插值过去
+    right_arm.vertical = 1U;
+
+    vert_step = 1U;
+    Arm_WaitBegin(&right_arm, &vert_wait);
 }
 
-//竖直放置：左臂 2、3、4 关节按误差插值
-void Arm_PreparePutLeft(void)
-{
-    Arm_InterpTo(&left_arm, &vertical_put_pos[0], 0x0EU);
-}
-
-//竖直放置：右臂先只让 2 关节插值走，末端保持原目标，等 1、2 稳住了再放
-void Arm_PreparePutRight(void)
-{
-    float pos[4];
-
-    pos[0] = vertical_put_pos[4];
-    pos[1] = vertical_put_pos[5];
-    pos[2] = right_arm.joint3.feedback.pos_fed;//末端先保持
-    pos[3] = right_arm.joint4.feedback.pos_fed;
-
-    Arm_InterpTo(&right_arm, pos, 0x02U);//先只让关节2 插值
-    vert_hold[right_arm.id] = 1U;
-
-    put_wait.stage = 1U;
-    put_wait.still = 0U;
-    put_wait.last1 = right_arm.joint1.pos;
-    put_wait.last2 = right_arm.joint2.feedback.pos_fed;
-    put_wait.tick = HAL_GetTick();
-}
-
-//左右气路一起切：吸着就放下，否则吸
+//左右气路一起切：只要有一个在吸着，下一次切就是两个一起关；都没吸才两个一起吸
 void Arm_Suction_Toggle(void)
+{
+    if (left_arm.suction == 1U || right_arm.suction == 1U) // 有一个在吸 -> 两个一起关
+    {
+        Arm_Suction(&left_arm, 2U);
+        Arm_Suction(&right_arm, 2U);
+        suction_off_flag = 1U;
+        suction_off_tick = HAL_GetTick();
+    }
+    else // 有一个没吸或者都放着 -> 两个都吸
+    {
+        Arm_Suction(&left_arm, 1U);
+        Arm_Suction(&right_arm, 1U);
+        suction_off_flag = 0U;
+    }
+}
+
+//单侧松开：第一次放右臂，第二次放左臂，第三次开始回到整体切换
+static uint8_t one_side; //0 放右臂 1 放左臂 2 已放完
+
+void Arm_Suction_One(void)
+{
+    if (one_side == 0U)
+    {
+        Arm_Suction(&right_arm, 2U);
+        one_side = 1U;
+    }
+    else if (one_side == 1U)
+    {
+        Arm_Suction(&left_arm, 2U);
+        one_side = 2U;
+    }
+    else
+    {
+        Arm_Suction_Toggle();
+        one_side = 0U;
+        return;
+    }
+
+    suction_off_flag = 1U;
+    suction_off_tick = HAL_GetTick();
+}
+
+//只切左吸盘，逻辑和整体切换一样
+void Arm_Suction_Left(void)
 {
     if (left_arm.suction == 1U) // 吸着 -> 放下
     {
@@ -541,7 +514,136 @@ void Arm_Suction_Toggle(void)
         Arm_Suction(&left_arm, 1U);
         suction_off_flag = 0U;
     }
-
-    Arm_Suction(&right_arm, left_arm.suction); // 右臂跟着左臂切，存块状态也要能关
 }
 
+//只切右吸盘
+void Arm_Suction_Right(void)
+{
+    if (right_arm.suction == 1U) // 吸着 -> 放下
+    {
+        Arm_Suction(&right_arm, 2U);
+        suction_off_flag = 1U;
+        suction_off_tick = HAL_GetTick();
+    }
+    else // 开着或已放下 -> 吸
+    {
+        Arm_Suction(&right_arm, 1U);
+        suction_off_flag = 0U;
+    }
+}
+
+//滑台直接回 0
+void Arm_SlideHome(void)
+{
+    right_arm.slide_target = 0.0f;
+}
+
+//右臂底座滑台两档切换
+void Arm_SlideToggle(void)
+{
+    right_arm.slide_target = (right_arm.slide_target > 200.0f) ? 0.0f : 300.0f;
+}
+
+/*-------------------------------- 位置读取 -------------------------------*/
+
+//10ms 调一次，每 200ms 读一次大臂位置
+void Arm_PosTick(void)
+{
+    static uint8_t div;
+
+    if (++div < 20U)
+        return;
+
+    div = 0U;
+    MG5010E_ReadPosition(&left_arm.joint1);
+    MG5010E_ReadPosition(&right_arm.joint1);
+}
+
+/*--------------------------------- 初始化 --------------------------------*/
+
+//一臂 RS00/RS05 依次使能，中间给 1ms
+static void Arm_EnableRS(Arm *arm)
+{
+    RS00_Enable(&arm->joint2);
+    osDelay(1);
+    RS05_Enable(&arm->joint3);
+    osDelay(1);
+    RS05_Enable(&arm->joint4);
+    osDelay(1);
+}
+
+void Up_Init(void)
+{
+    arm_set_home = 0; // 1: 只标零，把臂摆到零位烧一次，标完改回 0 再烧
+
+    left_arm.id = 0U;
+    right_arm.id = 1U;
+
+    //关节1 大臂
+    MG5010E_Init(&left_arm.joint1, &hfdcan3, 1, 36.0f);
+    MG5010E_Init(&right_arm.joint1, &hfdcan3, 2, 36.0f);
+
+    //上电先清一次电机故障标志
+    MG5010E_ClearError(&left_arm.joint1);
+    MG5010E_ClearError(&right_arm.joint1);
+
+    //关节2 小臂，防止鬼蓄标零
+    RS00_Init(&left_arm.joint2, 1, &hfdcan3, 23, mit);
+    osDelay(1);
+    RS00_Init(&right_arm.joint2, 1, &hfdcan3, 40, mit);
+    osDelay(1);
+
+    //关节3、4 腕部
+    RS05_Init(&left_arm.joint3, arm_set_home, &hfdcan3, 14, mit);
+    RS05_Init(&right_arm.joint3, arm_set_home, &hfdcan3, 22, mit);
+    RS05_Init(&left_arm.joint4, arm_set_home, &hfdcan3, 25, mit);
+    RS05_Init(&right_arm.joint4, arm_set_home, &hfdcan3, 24, mit);
+
+    // 0x9B 只清错误，不会把处于关闭状态的电机切回运行状态。
+    // 上电阶段重复发送，避免单帧因总线竞争或电机尚未启动而丢失。
+    for (uint8_t retry = 0U; retry < 3U; retry++)
+    {
+        MG5010E_ClearError(&left_arm.joint1);
+        osDelay(5);
+        MG5010E_ClearError(&right_arm.joint1);
+        osDelay(5);
+        MG5010E_Enable(&left_arm.joint1);
+        osDelay(5);
+        MG5010E_Enable(&right_arm.joint1);
+        osDelay(5);
+    }
+
+    Arm_EnableRS(&left_arm);
+    Arm_EnableRS(&right_arm);
+
+    //右臂底座 2006 滑台，和腿共用 board 6
+    DJI_Init(&right_arm.slide, &hfdcan2, DJI_M2006, 6, 3);
+    DJI_SignZero(&right_arm.slide);
+    right_arm.has_slide = 1U;
+
+    if (arm_set_home == 1) // MG5010 把当前位置设成原点，断电重上电才生效
+    {
+        MG5010E_SetOrigin(&left_arm.joint1);
+        osDelay(50);
+        MG5010E_SetOrigin(&right_arm.joint1);
+        osDelay(50);
+    }
+
+    //末端气路
+    left_arm.pump_port = GPIOA;
+    left_arm.pump_pin = GPIO_PIN_8; // 左气泵
+    left_arm.vac_port = GPIOC;
+    left_arm.vac_pin = GPIO_PIN_11; // 左真空阀
+
+    right_arm.pump_port = GPIOC;
+    right_arm.pump_pin = GPIO_PIN_9; // 右气泵
+    right_arm.vac_port = GPIOC;
+    right_arm.vac_pin = GPIO_PIN_10; // 右真空阀
+
+    Arm_Off(&left_arm);
+    Arm_Off(&right_arm);
+
+    //上电即回零
+    Arm_Home(&left_arm);
+    Arm_Home(&right_arm);
+}

@@ -30,7 +30,6 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "mymain.h"
-#include "Up_control.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -116,6 +115,7 @@ int main(void)
   MX_UART5_Init();
   MX_TIM7_Init();
   MX_UART8_Init();
+  MX_TIM16_Init();
   /* USER CODE BEGIN 2 */
   /* USER CODE END 2 */
 
@@ -274,10 +274,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
-  if (htim->Instance == TIM7)
-  {
-    Arm_PollTimer();
-  }
+
   /* USER CODE END Callback 1 */
 }
 

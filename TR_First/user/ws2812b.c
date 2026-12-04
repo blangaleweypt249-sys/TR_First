@@ -1,44 +1,39 @@
 #include "ws2812b.h"
 
-static uint8_t ws2812b_buf[WS2812B_LED_NUM * 3U];
+//一个位一项 CCR，末尾多留 80 项低电平给灯带复位
+static uint16_t ws2812b_buf[WS2812B_LED_NUM * 24U + 80U];
+static uint8_t ws2812b_color[WS2812B_LED_NUM][3];
 
 WS2812B ws2812b;
 
-//空转 cycles 个内核周期，给 WS2812B 数位用
-static void WS2812B_Delay(uint32_t cycles)
+//一个字节铺成 8 个 CCR 值，高位在前
+static void WS2812B_Encode(uint16_t *buf, uint8_t data)
 {
-    uint32_t start = DWT->CYCCNT;
-
-    while ((DWT->CYCCNT - start) < cycles)
+    for (uint8_t bit = 0U; bit < 8U; bit++)
     {
+        if ((data & (0x80U >> bit)) != 0U)
+            buf[bit] = ws2812b.high;
+        else
+            buf[bit] = ws2812b.low;
     }
 }
 
-void WS2812B_Init(WS2812B *ws, GPIO_TypeDef *port, uint16_t pin)
+void WS2812B_Init(WS2812B *ws, uint16_t leds)
 {
-    GPIO_InitTypeDef gpio = {0};
+    uint32_t period = (uint32_t)htim16.Init.Period + 1U;//一位 1.25us
 
-    ws->port = port;
-    ws->pin = pin;
+    ws->htim = &htim16;
+    ws->leds = leds;
     ws->buf = ws2812b_buf;
-    ws->leds = WS2812B_LED_NUM;
+    ws->len = (uint16_t)(leds * 24U + 80U);
 
-    //400ns / 850ns / 800ns / 450ns 换成内核周期数
-    ws->t0h = (uint32_t)((uint64_t)SystemCoreClock * 400U / 1000000000ULL);
-    ws->t0l = (uint32_t)((uint64_t)SystemCoreClock * 850U / 1000000000ULL);
-    ws->t1h = (uint32_t)((uint64_t)SystemCoreClock * 800U / 1000000000ULL);
-    ws->t1l = (uint32_t)((uint64_t)SystemCoreClock * 450U / 1000000000ULL);
+    //0 码占 28%，1 码占 56%
+    ws->low = (uint16_t)((period * 28U) / 100U);
+    ws->high = (uint16_t)((period * 56U) / 100U);
 
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0U;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
-    gpio.Pin = pin;
-    gpio.Mode = GPIO_MODE_OUTPUT_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(port, &gpio);
-    HAL_GPIO_WritePin(ws->port, ws->pin, GPIO_PIN_RESET);
+    SET_BIT(TIM16->CCER, TIM_CCER_CC1E | TIM_CCER_CC1NE | TIM_CCER_CC1NP);//CH1N 使能，且和 CH1 同相
+    __HAL_TIM_MOE_ENABLE(&htim16);
+    TIM16->CCR1 = 0U;
 }
 
 void WS2812B_SetPixel(WS2812B *ws, uint16_t i, uint8_t r, uint8_t g, uint8_t b)
@@ -46,9 +41,9 @@ void WS2812B_SetPixel(WS2812B *ws, uint16_t i, uint8_t r, uint8_t g, uint8_t b)
     if (i >= ws->leds)
         return;
 
-    ws->buf[i * 3U] = g;
-    ws->buf[i * 3U + 1U] = r;
-    ws->buf[i * 3U + 2U] = b;
+    ws2812b_color[i][0] = g;
+    ws2812b_color[i][1] = r;
+    ws2812b_color[i][2] = b;
 }
 
 void WS2812B_SetAll(WS2812B *ws, uint8_t r, uint8_t g, uint8_t b)
@@ -64,41 +59,34 @@ void WS2812B_Clear(WS2812B *ws)
     WS2812B_SetAll(ws, 0U, 0U, 0U);
 }
 
-//软件模拟 PWM：一位 1.25us，一帧发完再补 300us 以上低电平复位
+//一帧发完再补 80 项低电平复位，DMA 走完才返回
 void WS2812B_Show(WS2812B *ws)
 {
-    uint32_t primask = __get_PRIMASK();
-    uint8_t *p = ws->buf;
-
-    __disable_irq();//发帧期间不能让中断打断数位
+    DMA_HandleTypeDef *hdma = ws->htim->hdma[TIM_DMA_ID_CC1];
+    uint16_t n = 0U;
 
     for (uint16_t i = 0U; i < ws->leds; i++)
     {
-        for (uint8_t c = 0U; c < 3U; c++)
-        {
-            uint8_t data = *p++;
-
-            for (uint8_t bit = 0x80U; bit != 0U; bit >>= 1U)
-            {
-                ws->port->BSRR = ws->pin;//高电平
-
-                if ((data & bit) != 0U)
-                {
-                    WS2812B_Delay(ws->t1h);
-                    ws->port->BSRR = (uint32_t)ws->pin << 16U;
-                    WS2812B_Delay(ws->t1l);
-                }
-                else
-                {
-                    WS2812B_Delay(ws->t0h);
-                    ws->port->BSRR = (uint32_t)ws->pin << 16U;
-                    WS2812B_Delay(ws->t0l);
-                }
-            }
-        }
+        WS2812B_Encode(&ws->buf[n], ws2812b_color[i][0]);//G
+        n += 8U;
+        WS2812B_Encode(&ws->buf[n], ws2812b_color[i][1]);//R
+        n += 8U;
+        WS2812B_Encode(&ws->buf[n], ws2812b_color[i][2]);//B
+        n += 8U;
     }
 
-    __set_PRIMASK(primask);
+    for (; n < ws->len; n++)//末尾拉低，给灯带复位
+        ws->buf[n] = 0U;
 
-    HAL_Delay(1);//帧尾低电平复位，300us 以上
+    TIM16->CCR1 = 0U;
+    TIM16->CNT = 0U;
+    __HAL_TIM_ENABLE_DMA(ws->htim, TIM_DMA_CC1);
+    (void)HAL_DMA_Start(hdma, (uint32_t)ws->buf, (uint32_t)&TIM16->CCR1, ws->len);
+    __HAL_TIM_ENABLE(ws->htim);
+
+    (void)HAL_DMA_PollForTransfer(hdma, HAL_DMA_FULL_TRANSFER, 10U);
+
+    __HAL_TIM_DISABLE(ws->htim);
+    __HAL_TIM_DISABLE_DMA(ws->htim, TIM_DMA_CC1);
+    TIM16->CCR1 = 0U;
 }

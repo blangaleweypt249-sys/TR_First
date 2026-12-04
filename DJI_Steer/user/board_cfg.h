@@ -20,22 +20,23 @@
 // ==================================
 
 // ---------- 选型表 ----------
+// 零位偏置
 #if   BOARD_SEL == HELM_1
 #define BOARD_TYPE         BOARD_HELM
 #define BOARD_ID           1U
-#define HELM_OFFSET_DEG    0.97f
+#define HELM_OFFSET_DEG    1.12f
 #elif BOARD_SEL == HELM_2
-#define BOARD_TYPE         BOARD_HELM
+#define BOARD_TYPE         BOARD_HEL
 #define BOARD_ID           2U
-#define HELM_OFFSET_DEG    89.99f
+#define HELM_OFFSET_DEG    90.14f
 #elif BOARD_SEL == HELM_3
 #define BOARD_TYPE         BOARD_HELM
 #define BOARD_ID           3U
-#define HELM_OFFSET_DEG    0.000000f
+#define HELM_OFFSET_DEG    0.13f
 #elif BOARD_SEL == HELM_4
 #define BOARD_TYPE         BOARD_HELM
 #define BOARD_ID           4U
-#define HELM_OFFSET_DEG    -90.4f
+#define HELM_OFFSET_DEG    -90.25f
 #elif BOARD_SEL == DJI_1
 #define BOARD_TYPE         BOARD_DJI
 #define BOARD_ID           5U
@@ -63,3 +64,8 @@
 #endif
 
 #endif
+
+
+
+
+

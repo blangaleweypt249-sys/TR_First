@@ -48,4 +48,4 @@ tr_first/bsp_can.o: ..\user\bsp_can.c ..\user\bsp_can.h \
   ..\user\bsp_uart.h ..\user\init_task.h ..\user\Handle.h \
   ..\user\chassis_task.h ..\user\status_task.h ..\user\imu_100A.h \
   ..\user\dt35.h ..\user\STP_23L.h ..\user\w25q128.h ..\user\ws2812b.h \
-  ..\user\RS05.h ..\user\MG5010E.h
+  ..\Core\Inc\tim.h ..\user\RS05.h ..\user\MG5010E.h

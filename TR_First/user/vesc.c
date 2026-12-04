@@ -4,7 +4,7 @@
 #define MOTOR_POLE_PAIRS 14.0f  // rpm=erpm/pole pairs
 #define MOTOR_MAX_CURRENT 60.0f // 最大电流限制为60A
 #define MOTOR_MAX_BRAKE_CURRENT 60.0f
-#define MOTOR_MAX_RPM 10000.0f
+#define MOTOR_MAX_RPM 57000.0f  //erpm：170KV×24V=4080rpm，乘 14 对极
 
 typedef enum
 {

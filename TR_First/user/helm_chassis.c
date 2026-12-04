@@ -1,7 +1,7 @@
 #include "helm_chassis.h"
 #include "mymain.h"
 
-#define motor_diameter 0.090 // 轮子半径
+#define motor_diameter 0.043 // 轮子半径
 
 VESC vesc_motor[4];
 DJI_Motor helm_motor[4];
@@ -177,15 +177,31 @@ void Helm_Calibration(void)
         osDelay(1);
     }
 
-    // 四个舵轮回零
-    for (uint16_t count = 0; count < 50; count++)
+    // 四个舵轮回零：一直发到四块板都报 ZEROED，不用固定次数
+    // 板子收到 TO_ZERO 先清 ZEROED，再转偏置角，稳 200ms 才重新标零
+    for (uint8_t i = 0; i < 4; i++)
+        DJI_ToZero(&helm_motor[i]);
+    osDelay(50);//等这一拍反馈过去，免得读到光电门那次的旧标志
+
+    tick = HAL_GetTick();
+    for (;;)
     {
+        uint8_t zero_done = 1U;
+
         for (uint8_t i = 0; i < 4; i++)
+        {
             DJI_ToZero(&helm_motor[i]);
+            if ((helm_motor[i].status & DJI_ZEROED) == 0U)
+                zero_done = 0U;
+        }
+
+        if (zero_done || (HAL_GetTick() - tick > 5000U))//5s 还转不到就再等不了，先让主流程跑
+            break;
 
         osDelay(10);
     }
 
+    car_angle.target_angle = 0.0f;//上电默认锁 0 度
     ready_target_initialized = 1U;
 }
 
@@ -234,11 +250,6 @@ void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle)
     else if (world_speed->vy < -0.005f && world_speed->vy > -0.03f)
         world_speed->vy = -0.03f;
 
-    if (world_speed->vw > 0.005f && world_speed->vw < 0.1f)
-        world_speed->vw = 0.1f;
-    else if (world_speed->vw < -0.005f && world_speed->vw > -0.1f)
-        world_speed->vw = -0.1f;
-
     float cos_angle = cosf(imu_angle);
     float sin_angle = sinf(imu_angle);
 
@@ -276,20 +287,18 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
         return false;
     }
 
-    if (protect_cnt[i] > 0U)
+    if (protect_cnt[i] > 0U)//堵转后 1s 只发停止，这段不判
     {
         protect_cnt[i]--;
         last_angle[i] = motor->Feedback_angle;
         return true;
     }
 
-    if (fabsf((float)motor->Feedback_current) > HELM_STALL_CURRENT &&
-        fabsf(motor->Feedback_angle - last_angle[i]) < HELM_STALL_ANGLE)
+    //电流超过 6000（电调原始值）且 5ms 内转角不到 0.3°，算没动
+    if (fabsf((float)motor->Feedback_current) > 6000.0f &&
+        fabsf(motor->Feedback_angle - last_angle[i]) < 0.3f)
     {
-        if (stall_cnt[i] < HELM_STALL_CNT)
-        {
-            stall_cnt[i]++;
-        }
+        stall_cnt[i]++;
     }
     else
     {
@@ -297,12 +306,13 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
     }
     last_angle[i] = motor->Feedback_angle;
 
-    if (stall_cnt[i] >= HELM_STALL_CNT)
+    if (stall_cnt[i] >= 40U)//连续 40 拍（200ms）判堵转
     {
         stall_cnt[i] = 0U;
-        protect_cnt[i] = HELM_PROTECT_CNT;
+        protect_cnt[i] = 200U;
         return true;
     }
 
     return false;
 }
+

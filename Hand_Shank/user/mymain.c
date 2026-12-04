@@ -61,15 +61,16 @@ static HAL_StatusTypeDef Wifi_SendRawFrame(const uint8_t *frame, uint16_t size)
     Wifi_RxClear();//先倒掉上一次残留的 ">>>"/"OK"，不然提示符会数错，数据发不出去
 
     if (HAL_UART_Transmit(&huart6, (uint8_t *)raw_cmd,
-                          sizeof(raw_cmd) - 1U, 100U) != HAL_OK)
+                          sizeof(raw_cmd) - 1U, 20U) != HAL_OK)
     {
         return HAL_ERROR;
     }
 
+    //手册 1.5.7：先回 ">>>" 再收裸数据
     start = HAL_GetTick();
-    while ((HAL_GetTick() - start) < 100U)
+    while ((HAL_GetTick() - start) < 50U)
     {
-        if (Wifi_GetByte(&ch, 5U) == 0U)
+        if (Wifi_GetByte(&ch, 2U) == 0U)
         {
             continue;
         }
@@ -85,20 +86,22 @@ static HAL_StatusTypeDef Wifi_SendRawFrame(const uint8_t *frame, uint16_t size)
         }
     }
 
+    //提示符没到就丢这一帧，别把裸数据灌进 AT 解析，模块忙的时候只会越搞越乱
     if (prompt_count < 3U)
     {
         return HAL_TIMEOUT;
     }
 
-    if (HAL_UART_Transmit(&huart6, (uint8_t *)frame, size, 100U) != HAL_OK)
+    if (HAL_UART_Transmit(&huart6, (uint8_t *)frame, size, 20U) != HAL_OK)
     {
         return HAL_ERROR;
     }
 
+    //发完回 OK；关掉 Nagle 之后应该几毫秒就回
     start = HAL_GetTick();
-    while ((HAL_GetTick() - start) < 200U)
+    while ((HAL_GetTick() - start) < 30U)
     {
-        if (Wifi_GetByte(&ch, 5U) == 0U)
+        if (Wifi_GetByte(&ch, 2U) == 0U)
         {
             continue;
         }
@@ -364,7 +367,7 @@ void TransmitTask(void *argument)
 
             if (Wifi_SendRawFrame(tx_frame, 17) != HAL_OK)
             {
-                if (++send_fail >= 3U) //连续3帧发不出去才算链路断
+                if (++send_fail >= 100U) //连续 100 帧（约 1.3s）发不出去才当链路断，别被模块短时卡顿带去重连
                 {
                     send_fail = 0U;
                     wifi_ready = 0U;
@@ -376,6 +379,10 @@ void TransmitTask(void *argument)
             }
         }
 
-        osDelay(5); //200Hz
+        if (send_fail >= 10U) //模块卡住时退一点，别一直往里灌命令
+            osDelay(20);
+        else
+            osDelay(5); //加发送耗时约 80~100Hz
      }
 }
+

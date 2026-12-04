@@ -47,4 +47,5 @@ tr_first/rs00.o: ..\user\RS00.c ..\user\RS00.h ..\user\vesc.h \
   ..\Drivers\CMSIS\RTOS2\Include\cmsis_os2.h ..\user\bsp_uart.h \
   ..\user\init_task.h ..\user\Handle.h ..\user\chassis_task.h \
   ..\user\status_task.h ..\user\imu_100A.h ..\user\dt35.h \
-  ..\user\STP_23L.h ..\user\w25q128.h ..\user\ws2812b.h ..\user\RS05.h
+  ..\user\STP_23L.h ..\user\w25q128.h ..\user\ws2812b.h \
+  ..\Core\Inc\tim.h ..\user\RS05.h

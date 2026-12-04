@@ -1,10 +1,13 @@
 #include "Leg.h"
 #include "Handle.h"
 #include "mymain.h"
+#include "Interpolation.h"
 
 #define dis_to_pos 625.0f / 42.5f
 
 uint8_t front_flag=0;
+
+static Interpolation_t up_interp;//后腿五次多项式插值
 
 // 后腿电机
 DJI_Motor leg_Left;
@@ -15,6 +18,7 @@ DJI_Motor leg_Right_2006;
 
 void Leg_Init(void)
 {
+    Interpolation_Init(&up_interp);//后腿伸缩插值
     // 后腿电机初始化
     DJI_Init(&leg_Left, &hfdcan2, DJI_M3508, 5, 1);
     DJI_Init(&leg_Right, &hfdcan2, DJI_M3508, 5, 2);
@@ -59,8 +63,13 @@ void Climb_Leg(float distance)
     {
         distance = 42.5f;
     }
+
+    //五次多项式插值，1 秒走到目标
+    distance = Interpolation_PositionCommand(&up_interp, up_interp.actual_pos, distance, 1U, 1000U);
+
     //统一传入正值即可
     DJI_Position(&leg_Left, distance * dis_to_pos);
     DJI_Position(&leg_Right, -distance * dis_to_pos);//镜像导致
 }
+
 

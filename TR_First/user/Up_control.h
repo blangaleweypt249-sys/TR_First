@@ -9,29 +9,32 @@
 #include "MG5010E.h"
 #include "Interpolation.h"
 
-//每条臂一份插值设置：4 位掩码选关节，一个统一时长，4 个关节各一份 S 曲线状态
+/*--------------------------------- 类型 ---------------------------------*/
+//一条臂的插值：4 个关节一起走一条 S 曲线，时长按最大误差算
 typedef struct
 {
-    uint8_t mask;               //bit0 关节1 bit1 关节2 bit2 关节3 bit3 关节4，1 走插值
-    uint16_t ms;                //本次动作统一时长
+    uint16_t ms;                //本次动作时长，0 = 直接到位不插值
     Interpolation_t joint[4];
     float last[4];              //上一拍下发的位置，下次插值的起点
 }Arm_Interp;
 
-//机械臂，一台臂 4 个关节 + 末端气路
+//机械臂，一台臂 4 个关节 + 底座滑台 + 末端气路
 typedef struct
 {
-    uint8_t id;             //0 左臂 1 右臂，对应吸块表里的偏移
+    uint8_t id;             //0 左臂 1 右臂，也是姿态表的第一维
 
-    MG5010E joint1;         //大臂第一个电机
-    RS00 joint2;            //大臂第二个电机
-    RS05 joint3;            //小臂
-    RS05 joint4;            //腕
-    DJI_Motor slide;        //底座滑台，只有右臂有
-    uint8_t has_slide;
+    MG5010E joint1;         //大臂
+    RS00 joint2;            //小臂
+    RS05 joint3;            //腕部臂转
+    RS05 joint4;            //腕部偏航
 
-    float target[4];        //关节1~4 目标：第 1 个度，后 3 个弧度
+    uint8_t has_slide;      //只有右臂有滑台
+    DJI_Motor slide;
+    float slide_target;     //右臂底座滑台目标
+
+    float target[4];        //关节1~4 目标：关节1 度，后 3 个弧度
     Arm_Interp interp;
+    uint8_t vertical;       //1 竖直动作，关节2 换大 kp
     uint8_t suction;        //0 关 1 吸 2 放
 
     GPIO_TypeDef *pump_port;    //气泵
@@ -44,55 +47,65 @@ typedef struct
 typedef enum
 {
     eUpIdle = 0,
-    eUpStoreSky2,       //存两个天空块
-    eUpSuckGround1,     //吸取地面1层块
+    eUpSuckSky2,        //取二个天空块
+    eUpGround1,         //取大地一层块
+    eUpGround2,         //取大地二层块
+    eUpSpirit,          //取灵石
+    eUpVertical,        //竖直摆放
 }Up_State;
 
-//分段动作：等关节 1、2 走稳了再放末端，末端也稳了算完
+//一个关节的稳定判断：上一拍位置 + 连续稳定计数
 typedef struct
 {
-    uint8_t stage;      //0 空闲 1 等1、2关节 2 等末端 3 已稳
     uint8_t still;      //连续稳定计数
-    float last1;        //上一拍 5010 位置
-    float last2;        //上一拍 RS00/RS05 位置
-    uint32_t tick;      //开始等稳定的时刻
-}Arm_Stage;
+    float last_pos;     //上一拍位置
+}Arm_JointWait;
 
+//一段等待：4 个关节各判各的，4 个都稳了才算
+typedef struct
+{
+    Arm_JointWait joint[4];     //关节1~4
+    uint32_t tick;              //开始等的时刻，3 秒超时
+}Arm_Wait;
+
+/*--------------------------------- 句柄 ---------------------------------*/
 extern Arm left_arm;
 extern Arm right_arm;
-extern Up_State up_state;
-extern uint8_t arm_set_home;             //1 时只标零，不发运动指令
-extern volatile uint8_t M5010_pos_flag;  //200ms 读一次大臂位置
-extern float slide_pos;                  //右臂底座滑台目标
 
-//机械臂姿态表：前 4 个左臂、后 4 个右臂，单位 度 / 弧度
-extern const float suck_block_pos[8];
-extern const float suck_ball_pos[4];
-extern const float ball_done_pos[4];
-extern const float sky_block_pos[8];
-extern const float vertical_pos[8];
-extern const float vertical_put_pos[8];
-extern const float layer2_pos[8];
+/*-------------------------------- 姿态表 ---------------------------------*/
+//关节 1~4 目标：关节1 单位度，关节2~4 弧度；第一维 0 左臂 1 右臂
+extern const float suck_block_pos[2][4];    //吸取1层地块(从前面抓)
+extern const float sky_block_pos[2][4];     //取两个天空块(横着吸)
+extern const float layer2_pos[2][4];        //吸取二层地块
+extern const float vertical_pos[2][4];      //竖直放置等待
+extern const float vertical_put_pos[4];     //竖直放置：只有右臂
+extern const float suck_ball_pos[4];        //吸球：只有左臂动
+extern const float ball_done_pos[4];        //取球完毕：只有左臂动
 
-void Up_Init(void);
-void Arm_StageTick(void);                   //两个分段状态机，任务每拍调一次
-void Arm_Send(Arm *arm);                    //按目标下发 4 个关节：5010 + RS00 + 2 个 RS05
+/*--------------------------------- 接口 ---------------------------------*/
+void Up_Init(void);                         //关节+滑台初始化、使能、回零
+
+void Arm_PosTick(void);                     //10ms 调一次，内部 200ms 读一次大臂位置
+void Arm_StageTick(void);                   //分段状态机，10ms 调一次
 void Arm_Suction_Off(void);                 //放下 100ms 后关气路
-void Arm_Home(Arm *arm);                    //回零：4 个关节目标都置 0
-void Arm_SuckBlock(Arm *arm);               //去吸块位
-void Arm_MoveTo(Arm *arm, const float *pos); //改目标，单位：度/弧度混合
-void Arm_Suction(Arm *arm, uint8_t cmd);    //0 全关 1 吸取 2 放下
-void Arm_Suck(Arm *arm);                    //吸取：气泵开、真空阀关
-void Arm_Release(Arm *arm);                 //放下：气泵关、真空阀开
-void Arm_Off(Arm *arm);                     //全关
 
-//按键要用到的动作入口，内部状态都留在本模块
-void Arm_SuckGround1(void);                 //吸地面1层块，两臂
+void Arm_Send(Arm *arm);                    //按目标下发 4 个关节 + 滑台，10ms 调一次
+void Arm_MoveTo(Arm *arm, const float *pos);//改目标，直接到位，不插值
+void Arm_Home(Arm *arm);                    //回零：4 个关节目标都置 0
+void Arm_Suction(Arm *arm, uint8_t cmd);    //0 全关 1 吸取 2 放下
+void Arm_SlideToggle(void);                 //右臂底座滑台两档：320 / 0
+
+//按键动作入口，内部状态都留在本模块
+void Arm_SuckGround1(void);                 //取大地一层块，两臂
+void Arm_SuckSky2(void);                    //取二个天空块，两臂
+void Arm_SuckGround2(void);                 //取大地二层块，两臂
+void Arm_SuckSpirit(void);                  //取灵石，只有左臂
 void Arm_HomeAll(void);                     //回零，按当前状态决定先等大臂还是直接回
-void Arm_EnterVertical(void);               //竖直排列预备
-void Arm_PreparePutLeft(void);              //竖直放置：左臂
-void Arm_PreparePutRight(void);             //竖直放置：右臂，先只走 1、2 关节
+void Arm_EnterVertical(void);               //竖直摆放：先摆等待位，稳了右臂抬关节1，再放末端
 void Arm_Suction_Toggle(void);              //左右气路一起切
-void Arm_PollTimer(void);                   //TIM7 回调里调，置读位置标志
+void Arm_Suction_Left(void);                //只切左吸盘
+void Arm_Suction_Right(void);               //只切右吸盘
+void Arm_Suction_One(void);                 //单侧松开：先右后左
+void Arm_SlideHome(void);                   //滑台回 0
 
 #endif

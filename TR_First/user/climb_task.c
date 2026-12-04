@@ -1,4 +1,4 @@
-#include "climb_task.h"
+﻿#include "climb_task.h"
 #include "init_task.h"
 #include "Leg.h"
 #include "Handle.h"
@@ -6,9 +6,15 @@
 #include "helm_chassis.h"
 #include "cmsis_os2.h"
 
-float up_distance = 0;
+static float up_target;           //后腿伸缩目标，插值在 Climb_Leg 里做
 
-// 小轮点动：PE1 按住前进、PE0 按住后退，1m/s
+//一键回零用：后腿目标直接回 0
+void Climb_LegHome(void)
+{
+    up_target = 0.0f;
+}
+
+// 后腿伸缩，小轮点动没接按键
 void ClimbTask(void *argument)
 {
     static uint8_t front_out; // 前腿 1 伸出
@@ -23,80 +29,41 @@ void ClimbTask(void *argument)
 
     for (;;)
     {
-        // PA1 前腿、PA0 中腿：拨一次翻一次
-        if (Handle_KeyChange(eKeyUp4))
-        {
-            front_out = !front_out;
-            Leg_Front(front_out);
-        }
-        if (Handle_KeyChange(eKeyUp5))
-        {
-            mid_out = !mid_out;
-            Leg_Mid(mid_out);
-        }
+        // if (Handle_KeyChange(eKeyUp2))   // 前腿 伸/收
+        // {
+        //     front_out = !front_out;
+        //     Leg_Front(front_out);
+        // }
+        // if (Handle_KeyChange(eKeyUp3))   // 中腿 伸/收
+        // {
+        //     mid_out = !mid_out;
+        //     Leg_Mid(mid_out);
+        // }
+        // if (Handle_KeyChange(eKeyUp4))   // 后腿 0/40 互切
+        // {
+        //     if (up_target > 20.0f)
+        //         up_target = 0.0f;
+        //     else
+        //         up_target = 40.0f;
+        // }
 
-        // PC3 后腿只在 0 和 40 之间互切
-        if (Handle_KeyChange(eKeyUp6))
+        // PD9 后腿 14 和 0 互切
+        if (Handle_KeyRelease(eKeyLeft8))
         {
-            if (up_distance > 20.0f)
-                up_distance = 0.0f;
+            if (up_target > 7.0f)
+                up_target = 0.0f;
             else
-                up_distance = 40.0f;
+                up_target = 14.0f;
         }
 
-        // PD4 五位开关中间：后腿 18 和 0 互切
-        if (Handle_KeyRelease(eKeyOk))
-        {
-            if (up_distance > 9.0f)
-                up_distance = 0.0f;
-            else
-                up_distance = 14.0f;
-        }
-
-        // PE6 前腿伸 + 后腿20
-        if (Handle_KeyRelease(eKeyRight1))
-        {
-            front_out = 1U;
-            Leg_Front(1U);
-            osDelay(170);
-            up_distance = 22.0f;
-        }
-        // PE3 前腿伸 + 后腿40
-        if (Handle_KeyRelease(eKeyRight2))
-        {
-            front_out = 1U;
-            Leg_Front(1U);
-            osDelay(170);
-            up_distance = 40.5f;
-        }
-        // PE4 前腿收 + 后腿20
-        if (Handle_KeyRelease(eKeyRight3))
-        {
-            front_out = 0U;
-            Leg_Front(0U);
-            up_distance = 22.0f;
-        }
-        // PE5 前腿收 + 后腿0
-        if (Handle_KeyRelease(eKeyRight4))
-        {
-            front_out = 0U;
-            Leg_Front(0U);
-            up_distance = 0.0f;
-        }
-
-        // 后腿伸缩，原来在底盘任务里发，挪到腿这边
-        Climb_Leg(up_distance);
+        // 后腿伸缩
+        Climb_Leg(up_target);
         if (front_flag == 1)
         {
             Leg_Front(0); // 前腿收回
         }
 
-        if (handle_key[eKeyOmni5].key) // PD7 五位开关上：前进
-            speed = 0.5f;
-        else if (handle_key[eKeyOmni3].key) // PD5 五位开关下：后退
-            speed = -0.5f;
-        else
-            speed = 0.0f;
+        speed = 0.0f;
 
         // 斜率规划：一拍走 0.002 加速、0.004 减速
         speed_cmd = speed_planning(speed, &speed_cmd, 0.002f, 0.004f);
@@ -107,3 +74,5 @@ void ClimbTask(void *argument)
         osDelay(5);
     }
 }
+
+

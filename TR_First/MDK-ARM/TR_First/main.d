@@ -54,5 +54,4 @@ tr_first/main.o: ..\Core\Src\main.c ..\Core\Inc\main.h \
   ..\Middlewares\Third_Party\FreeRTOS\Source\CMSIS_RTOS_V2\cmsis_os.h \
   ..\user\bsp_uart.h ..\user\init_task.h ..\user\Handle.h \
   ..\user\chassis_task.h ..\user\status_task.h ..\user\imu_100A.h \
-  ..\user\dt35.h ..\user\STP_23L.h ..\user\w25q128.h ..\user\ws2812b.h \
-  ..\user\Up_control.h ..\user\RS00.h ..\user\RS05.h ..\user\MG5010E.h
+  ..\user\dt35.h ..\user\STP_23L.h ..\user\w25q128.h ..\user\ws2812b.h

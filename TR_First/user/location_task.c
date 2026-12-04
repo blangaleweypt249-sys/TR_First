@@ -1,12 +1,13 @@
-#include "location_task.h"
+﻿#include "location_task.h"
 #include "mymain.h"
 #include "init_task.h"
+#include "Up_control.h"
 
 //定距目标：进模式时直接赋值，没进模式就没有目标
 static float locate_left_dis;
 static float locate_front_dis;
 
-static uint8_t locate_mode;    //0 空闲 1 天空块 2 灵石 3 前向+左向
+static Locate_Mode locate_mode;//定距状态
 static uint8_t locate_stage;   //0 等 yaw 稳定 1 定距保持
 static uint8_t locate_still;   //yaw 稳了多少拍
 
@@ -27,73 +28,147 @@ void Left_Cbf(DT35_Move *dt35, Speed *body_speed)
         body_speed->vy = allow;
 }
 
-//PE1 天空块、PE0 灵石、PE2 前向+左向：按一次进、再按一次退
 void Locate_Key(void)
 {
-    uint8_t last = locate_mode;
+    Locate_Mode last = locate_mode;
 
-    if (Handle_KeyRelease(eKeyDown1))//PE1 天空块
+    //==================== PE3：天空块 ====================
+    if (Handle_KeyRelease(eKeyRight2))
     {
-        locate_mode = (locate_mode == 1U) ? 0U : 1U;
+        if (locate_mode == eLocateSky)
+        {
+            locate_mode = eLocateIdle;
+        }
+        else
+        {
+            locate_mode = eLocateSky;
+            Arm_SuckSky2();              //进定位就自动取天空块
+            Arm_Suction(&left_arm, 1U);  //两臂吸盘打开
+            Arm_Suction(&right_arm, 1U);
+        }
         locate_left_dis = 774.0f;
     }
 
-    if (Handle_KeyRelease(eKeyDown2))//PE0 灵石
+    //==================== PE1：取灵石====================
+    if (Handle_KeyRelease(eKeyRight3))
     {
-        locate_mode = (locate_mode == 2U) ? 0U : 2U;
-        locate_left_dis = 1470.0f;
+        if (locate_mode == eLocateSpirit)
+        {
+            locate_mode = eLocateIdle;
+        }
+        else
+        {
+            locate_mode = eLocateSpirit;
+            Arm_SuckSpirit();            //进定位就自动取灵石
+            Arm_Suction(&left_arm, 1U);  //只有左臂吸
+        }
+        locate_left_dis = 1470.0f;  // 模式 2 的左向目标距离
     }
 
-    if (Handle_KeyRelease(eKeyRight5))//PE2 前向 300 + 左向 378
+    //==================== PE4：取大地====================
+    if (Handle_KeyRelease(eKeyRight1))
     {
-        locate_mode = (locate_mode == 3U) ? 0U : 3U;
-        locate_front_dis = 350.0f;
-        locate_left_dis = 378.0f;
+        if (locate_mode == eLocateGround)
+        {
+            locate_mode = eLocateIdle;
+        }
+        else
+        {
+            locate_mode = eLocateGround;
+            Arm_SuckGround2();           //进定位就自动吸二层地块
+            Arm_Suction(&left_arm, 1U);  //两臂吸盘打开
+            Arm_Suction(&right_arm, 1U);
+        }
+        locate_front_dis = 300.0f;   //最终停位：离块 300mm
+        locate_left_dis  = 378.0f;
     }
 
+    //==================== PB7：斜坡吸附====================
+    if (Handle_KeyRelease(eKeyRight5))
+    {
+        if (locate_mode == eLocateSlope)
+        {
+            locate_mode = eLocateIdle;
+        }
+        else
+        {
+            locate_mode = eLocateSlope;
+        }
+        locate_left_dis = 160.0f;   // 左 DT35 贴住斜坡保持 160mm
+    }
+
+    //==================== PE0：对准斜坡，偏航 0°，左锁 mm ====================
+    if (Handle_KeyRelease(eKeyRight4))
+    {
+        if (locate_mode == eLocateSlopeAlign)
+        {
+            locate_mode = eLocateIdle;
+        }
+        else
+        {
+            locate_mode = eLocateSlopeAlign;
+        }
+        locate_left_dis = 1694.0f;
+    }
+
+    //==================== 状态没变就直接返回 ====================
     if (locate_mode == last)
+    {
         return;
+    }
 
-    locate_stage = (locate_mode == 3U) ? 1U : 0U;//前向+左向不用等 yaw
+    //==================== 状态真的变了，做初始化 ====================
+    if (locate_mode == eLocateGround || locate_mode == eLocateSlope || locate_mode == eLocateSlopeAlign)
+    {
+        locate_stage = 1U;   //不用等 yaw，进来就直接锁距
+    }
+    else
+    {
+        locate_stage = 0U;
+    }
+
     locate_still = 0U;
 
-    if (locate_mode == 1U || locate_mode == 2U)
+    if (locate_mode == eLocateSky || locate_mode == eLocateSpirit)
     {
-        car_angle.target_angle = -PI / 2.0f;//先转到 -90°
-        pid_reset(&pid_dt35_left);//重新进清掉积分
+        // 取天空块/取灵石：只测左侧距离，先把车转到 -90°，让侧向传感器对准目标
+        car_angle.target_angle = -PI / 2.0f;
+        pid_reset(&pid_dt35_left);
     }
-    else if (locate_mode == 3U)
+    else if (locate_mode == eLocateGround)
     {
-        pid_reset(&pid_dt35_front);//重新进清掉积分
+        // 取大地：前向和左向同时测
+        pid_reset(&pid_dt35_front);
+        pid_reset(&pid_dt35_left);
+    }
+    else if (locate_mode == eLocateSlope)
+    {
+        // 斜坡吸附：朝向保持不动，只锁左侧 160mm，前后还是摇杆
+        pid_reset(&pid_dt35_left);
+    }
+    else if (locate_mode == eLocateSlopeAlign)
+    {
+        // 对准斜坡：车头回 0°，左锁 500mm
+        car_angle.target_angle = 0.0f;
         pid_reset(&pid_dt35_left);
     }
 }
 
-//斜坡吸附：左 DT35 保持 160mm，按一次进、再按一次退
-void Locate_Slope_Toggle(void)
+//DT35 定距中：任何定位模式开着（含斜坡吸附）
+uint8_t Locate_Busy(void)
 {
-    if (locate_mode == 4U)
-    {
-        locate_mode = 0U;
-        return;
-    }
-
-    locate_mode = 4U;
-    locate_left_dis = 160.0f;
-    locate_stage = 1U;//不用等 yaw，直接锁左向
-    locate_still = 0U;
-    pid_reset(&pid_dt35_left);
+    return (locate_mode != eLocateIdle) ? 1U : 0U;
 }
 
-//按模式锁距离：天空块/灵石只锁左侧，PE2 前向和左侧一起锁
+//按状态锁距离：取天空块/取灵石/斜坡吸附只锁左侧，取大地前向和左侧一起锁
 void Locate_Run(Speed *body_speed)
 {
     float allow, s;
 
-    if (locate_mode == 0U)//没触发：一点不吸附，速度全听摇杆
+    if (locate_mode == eLocateIdle)//没触发
         return;
 
-    if (locate_stage == 0U)//PE1/PE0 先等 yaw 到 -90° 稳住
+    if (locate_stage == 0U)//PE3/PE1 先等 yaw 到 -90° 稳住
     {
         if (fabsf(wrap_pi(car_angle.target_angle - car_angle.actual_angle)) < 0.03f)//1.7° 内
             locate_still++;
@@ -106,24 +181,26 @@ void Locate_Run(Speed *body_speed)
         return;
     }
 
-    if (locate_mode == 3U)//前向 300 + 左向 378
+    if (locate_mode == eLocateGround)//取大地：前向 + 左向
     {
         if (dt35_front.actual_dt35_distance < 20.0f || dt35_left.actual_dt35_distance < 20.0f)//没数据
             return;
 
-        body_speed->vx = -calc_pid(&pid_dt35_front, dt35_front.actual_dt35_distance, locate_front_dis) * 2.0f / 1000.0f;
+        s = fabsf(dt35_front.actual_dt35_distance - locate_front_dis) / 1000.0f;
+
+        //快到了（<0.3m）位置环增益再收 20%
+        body_speed->vx = -calc_pid(&pid_dt35_front, dt35_front.actual_dt35_distance, locate_front_dis)* ((s < 0.3f) ? 0.8f : 1.0f) / 1000.0f;
         body_speed->vy = -calc_pid(&pid_dt35_left, dt35_left.actual_dt35_distance, locate_left_dis) / 1000.0f;
 
-        //前向限速：2m 外 4m/s，2m→1m 线性降到 1m/s，1m 内按 0.5m/s² 慢慢靠近
-        s = fabsf(dt35_front.actual_dt35_distance - locate_front_dis) / 1000.0f;
-        if (s >= 2.0f)
-            allow = 4.0f;
-        else if (s >= 1.0f)
-            allow = 1.0f + 3.0f * (s - 1.0f);
+        //分档限速
+        if (s > 2.5f)
+            allow = 4.5f;
+        else if (s > 0.8f)
+            allow = 1.8f;
+        else if (s > 0.3f)
+            allow = 0.5f;
         else
-            allow = sqrtf(2.0f * 0.5f * s);
-        if (allow > 3.5f * s + 0.05f)
-            allow = 3.5f * s + 0.05f;
+            allow = 0.2f;
 
         if (body_speed->vx > allow)
             body_speed->vx = allow;
@@ -136,6 +213,20 @@ void Locate_Run(Speed *body_speed)
         return;
 
     body_speed->vy = -calc_pid(&pid_dt35_left, dt35_left.actual_dt35_distance, locate_left_dis) / 1000.0f;//pid 输出 mm/s
+}
+
+//斜坡吸附保护：左边 DT35 突然跳到 2m 以上，说明没贴住斜坡
+//直接退出吸附，摇杆立刻交回手上
+void Locate_Slope_Guard(void)
+{
+    if (locate_mode != eLocateSlope)//只管斜坡吸附
+        return;
+
+    if (dt35_left.actual_dt35_distance > 2000.0f)
+    {
+        locate_mode = eLocateIdle;
+        locate_stage = 0U;
+    }
 }
 
 void LocationTask(void *argument)
@@ -155,6 +246,8 @@ void LocationTask(void *argument)
         {
             DT35_Analysis(receive_dt35);
         }
+
+        Locate_Slope_Guard();//斜坡吸附时左边测距跳变就退出
         osDelay(5);
     }
 }

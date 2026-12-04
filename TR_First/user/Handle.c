@@ -4,28 +4,33 @@
 
 static uint8_t handle_stream[64];
 static uint16_t handle_stream_len;
-uint8_t receive_handle[17];
+uint8_t receive_handle[25];
 
 HandleData handle_data;
-volatile uint8_t wifi_ok;
 bool handle_lock;
 static uint32_t handle_last_tick;   //上一帧时间
 static uint8_t handle_sync_num;     //上电/重连后还要对齐几帧
 
-HandleKey handle_key[33U];
+HandleKey handle_key[22U];
 
 int16_t handle_value[4]; // 测试遥控数据
 
-//链路超过 200ms 没有有效帧就算断了，这是遥控在线判断的唯一依据
-static uint8_t Handle_LinkOk(void)
+//链路超过 400ms 没有有效帧就算断了，这是遥控在线判断的唯一依据
+uint8_t Handle_Link(void)
 {
-    return (HAL_GetTick() - handle_last_tick) < 200U;
+    return (HAL_GetTick() - handle_last_tick) < 400U;
+}
+
+//离上一帧多久了，单位 ms
+uint32_t Handle_Gap(void)
+{
+    return HAL_GetTick() - handle_last_tick;
 }
 
 //松开那一拍触发一次
 uint8_t Handle_KeyRelease(HandleKeyId id)
 {
-    if (!Handle_LinkOk())//链路断了只对齐状态，不报边沿，免得回来补一个假动作
+    if (!Handle_Link())//链路断了只对齐状态，不报边沿，免得回来补一个假动作
     {
         handle_key[id].state = handle_key[id].key;
         return 0U;
@@ -47,7 +52,7 @@ uint8_t Handle_KeyRelease(HandleKeyId id)
 //状态一变触发一次
 uint8_t Handle_KeyChange(HandleKeyId id)
 {
-    if (!Handle_LinkOk())//同上
+    if (!Handle_Link())//同上
     {
         handle_key[id].state = handle_key[id].key;
         return 0U;
@@ -65,9 +70,6 @@ void Handle_RxFeed(const uint8_t *data, uint16_t size)
 {
     while (size--)
     {
-        if (*data == 'O')
-            wifi_ok = 1;
-
         if (handle_stream_len >= sizeof(handle_stream))
         {
             handle_stream_len = 0;
@@ -78,7 +80,7 @@ void Handle_RxFeed(const uint8_t *data, uint16_t size)
         while (handle_stream_len >= HANDLE_FRAME_SIZE)
         {
             if (handle_stream[0] == 0xAA &&
-                handle_stream[16] == 0xBB)
+                handle_stream[HANDLE_FRAME_SIZE - 1U] == 0xBB)
             {
                 (void)osMessageQueuePut(handleQueueHandle,handle_stream, 0U, 0U);
                 handle_stream_len -= HANDLE_FRAME_SIZE;
@@ -96,19 +98,21 @@ void Handle_Analysis(uint8_t *data)
 {
     uint16_t crc = 0;
 
-    if (data[0] == 0xAA && data[16] == 0xBB)
+    if (data[0] == 0xAA && data[HANDLE_FRAME_SIZE - 1U] == 0xBB)
     {
-        for (uint8_t i = 1; i <= 14; i++)
+        for (uint8_t i = 1; i <= HANDLE_FRAME_SIZE - 3U; i++)
         {
             crc += data[i];
         }
 
-        if ((crc & 0xFF) == data[15])
+        if ((crc & 0xFF) == data[HANDLE_FRAME_SIZE - 2U])
         {
             // 遥控器已经发的是 -1000 到 1000
             memcpy(&handle_data.x, &data[1], sizeof(float));
             memcpy(&handle_data.y, &data[5], sizeof(float));
-            memcpy(handle_data.shoulder, &data[9], 2);
+            memcpy(&handle_data.x2, &data[9], sizeof(float));
+            memcpy(&handle_data.y2, &data[13], sizeof(float));
+            memcpy(handle_data.shoulder, &data[17], 2);
 
             //摇杆值必须落在 ±1000 内，顺便挡掉 NaN；乱码凑出来的 float 基本都过不了这一关
             if (!(handle_data.x >= -1000.0f && handle_data.x <= 1000.0f)) return;
@@ -122,30 +126,16 @@ void Handle_Analysis(uint8_t *data)
             memset(handle_data.up_key, 0, sizeof(handle_data.up_key));
             memset(handle_data.left_key, 0, sizeof(handle_data.left_key));
             memset(handle_data.right_key, 0, sizeof(handle_data.right_key));
-            memset(handle_data.right_down_key, 0, sizeof(handle_data.right_down_key));
-            memset(handle_data.omni_key, 0, sizeof(handle_data.omni_key));
-            for (uint8_t i = 0; i < 27U; i++)
+            for (uint8_t i = 0; i < 22U; i++)
             {
-                uint8_t pressed = (uint8_t)((data[11U + (i >> 3)] >> (i & 7U)) & 1U);
+                uint8_t pressed = (uint8_t)((data[19U + (i >> 3)] >> (i & 7U)) & 1U);
                 handle_key[i].key = pressed;
                 if (i < 6U)
                     handle_data.up_key[i] = pressed;        //顶部6个开关
-                else if (i < 15U)
-                    handle_data.left_key[i - 6U] = pressed; //9个左侧按键
-                else if (i < 20U)
-                    handle_data.right_key[i - 15U] = pressed; //五个方向键
-                else if (i < 22U)
-                    handle_data.right_down_key[i - 20U] = pressed; //2个小按钮
+                else if (i < 14U)
+                    handle_data.left_key[i - 6U] = pressed;  //左半8个
                 else
-                    handle_data.omni_key[i - 22U] = pressed;//全向键
-            }
-
-            //肩键四档拆成 6 个键：27~29 左按下/上拨/下拨，30~32 右按下/上拨/下拨
-            for (uint8_t i = 0; i < 2U; i++)
-            {
-                handle_key[27U + i * 3U + 0U].key = (handle_data.shoulder[i] == 1U);//按下
-                handle_key[27U + i * 3U + 1U].key = (handle_data.shoulder[i] == 2U);//上拨
-                handle_key[27U + i * 3U + 2U].key = (handle_data.shoulder[i] == 3U);//下拨
+                    handle_data.right_key[i - 14U] = pressed;//右半8个
             }
 
             if (handle_data.num[0] >= 1000)
@@ -154,14 +144,14 @@ void Handle_Analysis(uint8_t *data)
                 handle_data.num[0]++;
 
             //遥控器上电或断线重连：头几帧只对齐按键电平，不然会被当成拨了一次开关
-            if (handle_last_tick == 0U || HAL_GetTick() - handle_last_tick > 500U)
+            if (handle_last_tick == 0U || HAL_GetTick() - handle_last_tick > 400U)
                 handle_sync_num = 5U;
             handle_last_tick = HAL_GetTick();
 
             if (handle_sync_num != 0U)
             {
                 handle_sync_num--;
-                for (uint8_t i = 0; i < 27U; i++)
+                for (uint8_t i = 0; i < 22U; i++)
                     handle_key[i].state = handle_key[i].key;
             }
         }

@@ -109,6 +109,8 @@ static uint8_t Wifi_OpenSocket(void)
     const char *socket;
 
     Wifi_SendCommand("AT+SKTDEL=0\r\n", response, sizeof(response), 500U);
+    //手册 1.5.1：tcp_nodelay=1 关掉 Nagle，17 字节的小包不再攒着等 ACK
+    Wifi_SendCommand("AT+SKTCFG=0,0,1,0,0,0,0\r\n", response, sizeof(response), 300U);
     Wifi_SendCommand(client_cmd, response, sizeof(response), 2000U);
     if (strstr((char *)response, "OK") == NULL)
     {

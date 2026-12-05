@@ -59,7 +59,7 @@ void ArmTask(void *argument)
 
     for (;;)
     {
-        Arm_PosTick();   //200ms 读一次大臂位置
+        Arm_PosTick();   //200ms读取电机位置
         Arm_Key();       //遥控
         Arm_StageTick(); //分段状态机
 

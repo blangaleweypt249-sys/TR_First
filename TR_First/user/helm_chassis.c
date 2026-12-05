@@ -1,4 +1,4 @@
-#include "helm_chassis.h"
+﻿#include "helm_chassis.h"
 #include "mymain.h"
 
 #define motor_diameter 0.043 // 轮子半径
@@ -171,17 +171,16 @@ void Helm_Calibration(void)
             helm_calibration_data.helm_calibration_flag[2] &&
             helm_calibration_data.helm_calibration_flag[3];
 
-        if (HAL_GetTick() - tick > 5000U) //5s 还找不齐就不等了，先让主流程跑起来
+        if (HAL_GetTick() - tick > 5000U) //5s 还找不齐就不等
             break;
 
         osDelay(1);
     }
 
-    // 四个舵轮回零：一直发到四块板都报 ZEROED，不用固定次数
-    // 板子收到 TO_ZERO 先清 ZEROED，再转偏置角，稳 200ms 才重新标零
     for (uint8_t i = 0; i < 4; i++)
         DJI_ToZero(&helm_motor[i]);
-    osDelay(50);//等这一拍反馈过去，免得读到光电门那次的旧标志
+
+    osDelay(50);
 
     tick = HAL_GetTick();
     for (;;)
@@ -195,7 +194,7 @@ void Helm_Calibration(void)
                 zero_done = 0U;
         }
 
-        if (zero_done || (HAL_GetTick() - tick > 5000U))//5s 还转不到就再等不了，先让主流程跑
+        if (zero_done || (HAL_GetTick() - tick > 5000U))
             break;
 
         osDelay(10);
@@ -275,7 +274,7 @@ void car_angle_maintain(Speed *world_speed, Angle *angle)
     if (fabsf(err) < dead)
         angle_hold = 1U;
 }
-// 舵向堵转保护：电流大但角度不动，立刻发停止（0 电流），1s 后再试
+// 舵向堵转保护
 bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
 {
     static uint16_t stall_cnt[4];

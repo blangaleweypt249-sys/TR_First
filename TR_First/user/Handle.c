@@ -15,7 +15,7 @@ HandleKey handle_key[22U];
 
 int16_t handle_value[4]; // 测试遥控数据
 
-//链路超过 400ms 没有有效帧就算断了，这是遥控在线判断的唯一依据
+//链路超过 400ms没更新判定为断联
 uint8_t Handle_Link(void)
 {
     return (HAL_GetTick() - handle_last_tick) < 400U;
@@ -143,7 +143,7 @@ void Handle_Analysis(uint8_t *data)
             else
                 handle_data.num[0]++;
 
-            //遥控器上电或断线重连：头几帧只对齐按键电平，不然会被当成拨了一次开关
+            //遥控器上电或断线重连对齐按键
             if (handle_last_tick == 0U || HAL_GetTick() - handle_last_tick > 400U)
                 handle_sync_num = 5U;
             handle_last_tick = HAL_GetTick();

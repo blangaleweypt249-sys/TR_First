@@ -51,7 +51,7 @@ void ChassisTask(void *argument)
 
     for (;;)
     {
-        //遥控丢了 400ms 才当真的失联，偶尔掉帧不误停
+        //遥控400ms没有新的帧直接判定为断联
         uint8_t running = (handle_lock == 0U) && (Handle_Gap() <= 400U);
 
         if (running)
@@ -93,7 +93,7 @@ void ChassisTask(void *argument)
         }
         helm_calculate(&body_speed, &helm_chassis);
 
-        //hfdcan1 上只有这 8 台：4 个舵 + 4 个轮，算完立刻发
+        //hfdcan1
         for (uint8_t i = 0; i < 4; i++)
         {
             if (Helm_Stall_Check(&helm_motor[i], i))
@@ -114,8 +114,7 @@ void ChassisTask(void *argument)
                     CosKspeed(helm_chassis.set_angle[i], wrap_angle(helm_motor[i].Feedback_angle)));
         }
 
-        tick += 5U;//200Hz，hfdcan1 一拍发完
-        if (osDelayUntil(tick) != osOK)
-            tick = osKernelGetTickCount();
+        tick += 5U;
+        if (osDelayUntil(tick) != osOK) tick = osKernelGetTickCount();
     }
 }

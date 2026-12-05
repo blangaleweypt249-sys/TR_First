@@ -126,7 +126,7 @@ void MG5010E_ClearError(MG5010E *motor)
     CAN_Transmit(motor->hfdcan, 0, 0x140U | motor->can_id, tx_data, 8);
 }
 
-// 将电机切换到运行状态。清错命令不会改变 0x80/0x88 的运行状态。
+// 将电机切换到运行状态
 void MG5010E_Enable(MG5010E *motor)
 {
     uint8_t tx_data[8] = {0};

@@ -8,8 +8,7 @@
 
 #define HANDLE_FRAME_SIZE 25U
 
-//新遥控一共 22 个键（Handle_26 只扫描 22 路，帧里 22~26 位恒为 0）
-//位号就是遥控按键顺序：上排6个、左半8个、右半8个
+//遥控一共 22 个键
 typedef enum
 {
     eKeyUp1 = 0,        //PC4 锁车

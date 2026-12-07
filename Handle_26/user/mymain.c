@@ -9,7 +9,6 @@ volatile remote_data remoteData;
 
 static uint8_t beep_ms;//还要响多少毫秒，0 就是不响
 
-//有源蜂鸣器只要有电平就响，不用方波，所以直接把 CCR 拉满当高电平用
 void Beep_Request(void)
 {
     beep_ms = 50U;//50ms
@@ -119,6 +118,18 @@ static void Rock_Shape(float x, float y, float *out_x, float *out_y)
     *out_y = y / mag * k * 1000.0f;
 }
 
+//摇杆整体逆时针转个角度：正前方推会带一点左向，补偿底盘装偏
+static void Rock_Rotate(float *x, float *y, float deg)
+{
+    float a = deg * 0.017453292f;
+    float c = cosf(a);
+    float s = sinf(a);
+    float x0 = *x;
+
+    *x = x0 * c - *y * s;
+    *y = x0 * s + *y * c;
+}
+
 void ScanTask(void *argument)
 {
     uint16_t adc_f[7]; //滤波后的两路摇杆 + 两路肩键 + 电池
@@ -154,6 +165,7 @@ void ScanTask(void *argument)
         Rock_Shape(Rock_Axis(adc_f[3], 2058, 2, 4095), //前后：前推为正
                    -Rock_Axis(adc_f[2], 2043, 2, 4095),//左右：左推为正
                    &stick_x, &stick_y);
+        Rock_Rotate(&stick_x, &stick_y, -1.5f);//左摇杆整体逆时针偏 1.5°（遥控器 x 前推为负，所以取负）
         remoteData.x = stick_x;
         remoteData.y = stick_y;
 

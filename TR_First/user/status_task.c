@@ -71,9 +71,7 @@ void StatusTask(void *argument)
     for (;;)
     {
         RecoverCANBus();
-        if (w5500_num[0] != w5500_num[1])
-            w5500_num[2] = 0;
-        Device_Offline_State.w5500_offline = Check_State(w5500_num, 100);
+        Device_Offline_State.w5500_offline = !w5500.online;
 
         Device_Offline_State.imu_state = Check_State(imu_num, STATE_TIMEOUT_COUNT);
         Device_Offline_State.dt35_state[0] = Check_State(dt35_front.dt35_num, STATE_TIMEOUT_COUNT);

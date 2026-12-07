@@ -54,7 +54,7 @@ void InitTask(void *argument)
 
     Helm_Calibration();//舵轮回零，找光电门
 
-    boot_done = 1U;//电机和机构都好了，其余任务可以跑，WiFi 在后台继续配
+    boot_done = 1U;//电机和机构都完成了
 
 
     osThreadExit();

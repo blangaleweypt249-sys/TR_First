@@ -13,7 +13,7 @@ typedef enum
 {
     eKeyUp1 = 0,        //PC4 锁车
     eKeyUp2,            //PA7 空
-    eKeyUp3,            //PA6 空
+    eKeyUp3,            //PA6 微调
     eKeyUp4,            //PA3 空
     eKeyUp5,            //PA4 两个吸盘
     eKeyUp6,            //PC2 单侧松开

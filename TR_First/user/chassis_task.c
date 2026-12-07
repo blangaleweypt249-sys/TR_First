@@ -1,13 +1,23 @@
 #include "chassis_task.h"
 #include "mymain.h"
 #include "location_task.h"
+#include "arm_task.h"
 #include "location_task.h"
 
 Speed world_speed;
 Speed body_speed;
 float speed_k = 0.0010f; //摇杆满量程 1000 对应 1m/s，快档再乘 2.5
 
-//肩键：按一次车身目标角叠 90°，左肩 +，右肩 -；只认"按下"那一档
+//左摇杆的加减速规划状态，x/y 各一份
+typedef struct
+{
+    float vx;
+    float vy;
+} Speed_Plan;
+
+static Speed_Plan plan;
+
+//肩键：按一次车身目标角叠 90°
 static void car_angle_key(void)
 {
     static uint8_t shoulder_last;
@@ -56,16 +66,24 @@ void ChassisTask(void *argument)
 
         if (running)
         {
-            //左摇杆快（×2.5），右摇杆慢（×1），左摇杆一动就优先用它
             if (fabsf(handle_data.x) > 1.0f || fabsf(handle_data.y) > 1.0f)
             {
-                body_speed.vx = -handle_data.x * 2.5f * speed_k;
-                body_speed.vy = handle_data.y * 2.5f * speed_k;
+                body_speed.vx = speed_planning(-handle_data.x * 2.5f * speed_k, &plan.vx, 0.035f, 0.13f);
+                body_speed.vy = speed_planning(handle_data.y * 2.5f * speed_k, &plan.vy, 0.035f, 0.13f);
             }
-            else
+            else if (arm_fine_joint >= 0)//微调时右摇杆走关节，不走底盘
+            {
+                body_speed.vx = 0.0f;
+                body_speed.vy = 0.0f;
+                plan.vx = 0.0f;
+                plan.vy = 0.0f;
+            }
+            else//右摇杆慢（×1）：不规划
             {
                 body_speed.vx = -handle_data.x2 * speed_k;
                 body_speed.vy = handle_data.y2 * speed_k;
+                plan.vx = body_speed.vx;
+                plan.vy = body_speed.vy;
             }
         }
         else

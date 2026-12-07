@@ -49,6 +49,12 @@ void DT35_Analysis(uint8_t *data)
             dt35_update(&dt35_back, distance.flo[2]);   //还没装，固定 0
             dt35_update(&dt35_right, distance.flo[3]);  //还没装，固定 0
 
+            //同一帧报文，四路一起盖时间戳
+            dt35_front.last_ms = HAL_GetTick();
+            dt35_left.last_ms  = HAL_GetTick();
+            dt35_back.last_ms  = HAL_GetTick();
+            dt35_right.last_ms = HAL_GetTick();
+
             // 检查外设连接状态
             for (uint8_t i = 0; i < 4; i++)
             {

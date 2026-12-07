@@ -12,9 +12,8 @@ static Arm *const arm_list[2] = {&left_arm, &right_arm};
 //1: 只标零，把臂摆到零位烧一次，标完改回 0 再烧
 static uint8_t arm_set_home;
 
-//放下之后等一会全关
-static uint8_t suction_off_flag;
-static uint32_t suction_off_tick;
+//放下时刻：0 左臂，1 右臂
+static uint32_t suction_off_tick[2];
 
 //回零：0 空闲 1 等大臂1、2 2 等末端3、4 3 已稳
 static uint8_t home_step[2];
@@ -72,8 +71,8 @@ const float vertical_put_pos[4] =
 //吸取二层地块 1
 const float layer2_pos[2][4] =
 {
-    {-85.8f, -0.62f, -0.0f, 0.31f},
-    {72.5f, 0.6f, -0.05f, 0.75f},
+    {-87.0f, -0.64f, -0.0f, 0.31f},
+    {74.0f, 0.64f, -0.05f, 0.72f},
 };
 
 /*------------------------------ 单臂基础动作 ------------------------------*/
@@ -112,6 +111,21 @@ void Arm_Home(Arm *arm)
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
     Arm_MoveTo(arm, zero);
+}
+
+//停掉当前动作，把目标改成实际位置，从当前位置开始微调
+void Arm_Hold(Arm *arm)
+{
+    up_state = eUpIdle;
+    home_step[0] = 0U;
+    home_step[1] = 0U;
+    vert_step = 0U;
+    arm->vertical = 0U;
+
+    for (uint8_t i = 0U; i < 4U; i++)
+        arm->target[i] = Arm_JointPos(arm, i);
+
+    arm->interp.ms = 0U;
 }
 
 //按误差插值到 pos：4 个关节一起走一条曲线，时长取最大关节误差
@@ -209,24 +223,22 @@ void Arm_Suction(Arm *arm, uint8_t cmd)
     if (cmd == 1U)
         Arm_Suck(arm);
     else if (cmd == 2U)
+    {
         Arm_Release(arm);
+        suction_off_tick[arm->id] = HAL_GetTick();
+    }
     else
         Arm_Off(arm);
 }
 
-//放下之后 100ms 把气泵和真空阀全关，只关还停在放下的那一侧
+//放下之后左臂 50ms、右臂 35ms 关气,左臂不好吐
 void Arm_Suction_Off(void)
 {
-    if (suction_off_flag && (HAL_GetTick() - suction_off_tick > 100U)) // 放下 100ms 后全关
-    {
-        suction_off_flag = 0U;
+    if (left_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[0] > 45U))
+        Arm_Suction(&left_arm, 0U);
 
-        if (left_arm.suction == 2U) // 只关还停在放下的臂，别把吸着的关掉
-            Arm_Suction(&left_arm, 0U);
-
-        if (right_arm.suction == 2U)
-            Arm_Suction(&right_arm, 0U);
-    }
+    if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 35U))
+        Arm_Suction(&right_arm, 0U);
 }
 
 /*------------------------------ 分段状态机 -------------------------------*/
@@ -382,6 +394,8 @@ void Arm_SuckGround1(void)
     home_step[1] = 0U;
     Arm_MoveTo(&left_arm, suck_block_pos[0]);
     Arm_MoveTo(&right_arm, suck_block_pos[1]);
+    Arm_Suction(&left_arm, 1U);
+    Arm_Suction(&right_arm, 1U);
 }
 
 //取二个天空块：两臂一起，状态和原来存天空块一样一直保持
@@ -390,6 +404,8 @@ void Arm_SuckSky2(void)
     up_state = eUpSuckSky2;
     Arm_MoveTo(&left_arm, sky_block_pos[0]);
     Arm_MoveTo(&right_arm, sky_block_pos[1]);
+    Arm_Suction(&left_arm, 1U);
+    Arm_Suction(&right_arm, 1U);
 }
 
 //取大地二层块：两臂一起
@@ -399,6 +415,8 @@ void Arm_SuckGround2(void)
     Arm_ActionBegin();
     Arm_MoveTo(&left_arm, layer2_pos[0]);
     Arm_MoveTo(&right_arm, layer2_pos[1]);
+    Arm_Suction(&left_arm, 1U);
+    Arm_Suction(&right_arm, 1U);
 }
 
 //取灵石：只有左臂动
@@ -407,6 +425,8 @@ void Arm_SuckSpirit(void)
     up_state = eUpSpirit;
     Arm_ActionBegin();
     Arm_MoveTo(&left_arm, suck_ball_pos);
+    Arm_Suction(&left_arm, 1U);
+    Arm_Suction(&right_arm, 1U);
 }
 
 //回零：取块做到一半时先等大臂稳住再放末端
@@ -463,14 +483,11 @@ void Arm_Suction_Toggle(void)
     {
         Arm_Suction(&left_arm, 2U);
         Arm_Suction(&right_arm, 2U);
-        suction_off_flag = 1U;
-        suction_off_tick = HAL_GetTick();
     }
     else // 有一个没吸或者都放着 -> 两个都吸
     {
         Arm_Suction(&left_arm, 1U);
         Arm_Suction(&right_arm, 1U);
-        suction_off_flag = 0U;
     }
 }
 
@@ -495,9 +512,6 @@ void Arm_Suction_One(void)
         one_side = 0U;
         return;
     }
-
-    suction_off_flag = 1U;
-    suction_off_tick = HAL_GetTick();
 }
 
 //只切左吸盘，逻辑和整体切换一样
@@ -506,13 +520,10 @@ void Arm_Suction_Left(void)
     if (left_arm.suction == 1U) // 吸着 -> 放下
     {
         Arm_Suction(&left_arm, 2U);
-        suction_off_flag = 1U;
-        suction_off_tick = HAL_GetTick();
     }
     else // 开着或已放下 -> 吸
     {
         Arm_Suction(&left_arm, 1U);
-        suction_off_flag = 0U;
     }
 }
 
@@ -522,13 +533,10 @@ void Arm_Suction_Right(void)
     if (right_arm.suction == 1U) // 吸着 -> 放下
     {
         Arm_Suction(&right_arm, 2U);
-        suction_off_flag = 1U;
-        suction_off_tick = HAL_GetTick();
     }
     else // 开着或已放下 -> 吸
     {
         Arm_Suction(&right_arm, 1U);
-        suction_off_flag = 0U;
     }
 }
 
@@ -541,7 +549,7 @@ void Arm_SlideHome(void)
 //右臂底座滑台两档切换
 void Arm_SlideToggle(void)
 {
-    right_arm.slide_target = (right_arm.slide_target > 200.0f) ? 0.0f : 300.0f;
+    right_arm.slide_target = (right_arm.slide_target > 120.0f) ? 0.0f : 240.0f;
 }
 
 /*-------------------------------- 位置读取 -------------------------------*/

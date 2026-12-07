@@ -3,6 +3,16 @@
 
 #include "main.h"
 
+//Jetson 位姿
+typedef struct
+{
+    float x;
+    float y;
+    float z;
+} Lidar;
+
+extern Lidar lidar;
+
 void NetTask(void *argument);
 
 #endif

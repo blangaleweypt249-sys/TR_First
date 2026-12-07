@@ -1,4 +1,4 @@
-﻿#include "location_task.h"
+#include "location_task.h"
 #include "mymain.h"
 #include "init_task.h"
 #include "Up_control.h"
@@ -42,9 +42,7 @@ void Locate_Key(void)
         else
         {
             locate_mode = eLocateSky;
-            Arm_SuckSky2();              //进定位就自动取天空块
-            Arm_Suction(&left_arm, 1U);  //两臂吸盘打开
-            Arm_Suction(&right_arm, 1U);
+            Arm_SuckSky2();              //进定位就自动取天空块，两臂吸盘一起开
         }
         locate_left_dis = 774.0f;
     }
@@ -59,10 +57,9 @@ void Locate_Key(void)
         else
         {
             locate_mode = eLocateSpirit;
-            Arm_SuckSpirit();            //进定位就自动取灵石
-            Arm_Suction(&left_arm, 1U);  //只有左臂吸
+            Arm_SuckSpirit();            //进定位就自动取灵石，两臂吸盘一起开
         }
-        locate_left_dis = 1470.0f;  // 模式 2 的左向目标距离
+        locate_left_dis = 1443.0f;  // 模式 2 的左向目标距离
     }
 
     //==================== PE4：取大地====================
@@ -74,12 +71,15 @@ void Locate_Key(void)
         }
         else
         {
+            //没数据就不进入，别拿旧距离跑
+            if ((uint32_t)(HAL_GetTick() - dt35_front.last_ms) > 150U ||
+                (uint32_t)(HAL_GetTick() - dt35_left.last_ms) > 150U)
+                return;
+
             locate_mode = eLocateGround;
-            Arm_SuckGround2();           //进定位就自动吸二层地块
-            Arm_Suction(&left_arm, 1U);  //两臂吸盘打开
-            Arm_Suction(&right_arm, 1U);
+            Arm_SuckGround2();           //进定位就自动吸二层地块，两臂吸盘一起开
         }
-        locate_front_dis = 300.0f;   //最终停位：离块 300mm
+        locate_front_dis = 261.0f;   //最终停位：离块 261mm
         locate_left_dis  = 378.0f;
     }
 
@@ -160,6 +160,14 @@ uint8_t Locate_Busy(void)
     return (locate_mode != eLocateIdle) ? 1U : 0U;
 }
 
+//退出所有 DT35 定距/吸附
+void Locate_Exit(void)
+{
+    locate_mode = eLocateIdle;
+    locate_stage = 0U;
+    locate_still = 0U;
+}
+
 //按状态锁距离：取天空块/取灵石/斜坡吸附只锁左侧，取大地前向和左侧一起锁
 void Locate_Run(Speed *body_speed)
 {
@@ -178,6 +186,16 @@ void Locate_Run(Speed *body_speed)
         if (locate_still >= 20U)//5ms 一拍，稳 100ms
             locate_stage = 1U;
 
+        return;
+    }
+
+    //DT35 断线保护
+    if ((uint32_t)(HAL_GetTick() - dt35_left.last_ms) > 150U ||
+        (locate_mode == eLocateGround &&
+         (uint32_t)(HAL_GetTick() - dt35_front.last_ms) > 150U))
+    {
+        body_speed->vx = 0.0f;
+        body_speed->vy = 0.0f;
         return;
     }
 

@@ -6,8 +6,6 @@
 
 #define WS2812B_LED_NUM 28U
 
-//WS2812B 灯带：TIM16_CH1N 出 PWM 波形，DMA 搬 CCR，数据脚 PB6
-//TIM16 / PB6 / DMA1_Stream6 在 CubeMX 里配，生成代码在 tim.c
 typedef struct
 {
     TIM_HandleTypeDef *htim;

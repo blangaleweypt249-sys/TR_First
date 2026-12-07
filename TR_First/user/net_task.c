@@ -3,6 +3,8 @@
 #include "init_task.h"
 #include "W5500.h"
 
+Lidar lidar;
+
 //W5500：没配好就 100ms 探一次，配好后 5ms 轮询收包
 void NetTask(void *argument)
 {
@@ -14,7 +16,15 @@ void NetTask(void *argument)
 
     for (;;)
     {
-        ready = ready ? W5500_Poll() : W5500_Init(); //IP、端口、socket 配好后正常轮询
-        osDelay(ready ? 5U : 100U); //正常最多每 5 ms 处理一包；模块未就绪每 100 ms 再探测
+        if (ready)
+            ready = W5500_Poll(&w5500);
+        else
+            ready = W5500_Init(&w5500, &hspi1, W5500_CS_GPIO_Port, W5500_CS_Pin);
+
+        lidar.x = w5500.x_mm / 1000.0f;
+        lidar.y = w5500.y_mm / 1000.0f;
+        lidar.z = w5500.z_mm / 1000.0f;
+
+        osDelay(ready ? 5U : 100U); //正常 5ms 一包；模块没起来 100ms 再探
     }
 }

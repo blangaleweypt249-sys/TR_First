@@ -92,6 +92,7 @@ void Arm_Suction_Off(void);                 //放下 100ms 后关气路
 void Arm_Send(Arm *arm);                    //按目标下发 4 个关节 + 滑台，10ms 调一次
 void Arm_MoveTo(Arm *arm, const float *pos);//改目标，直接到位，不插值
 void Arm_Home(Arm *arm);                    //回零：4 个关节目标都置 0
+void Arm_Hold(Arm *arm);                    //停动作，目标同步实际位置，微调用
 void Arm_Suction(Arm *arm, uint8_t cmd);    //0 全关 1 吸取 2 放下
 void Arm_SlideToggle(void);                 //右臂底座滑台两档：320 / 0
 

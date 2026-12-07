@@ -4,9 +4,12 @@
 #include "Handle.h"
 #include "DJI.h"
 #include "helm_chassis.h"
+#include "arm_task.h"
 #include "cmsis_os2.h"
 
 static float up_target;           //后腿伸缩目标，插值在 Climb_Leg 里做
+float speed_cmd;   // 规划后的当前速度
+float speed;              // 按键给的目标速度
 
 //一键回零用：后腿目标直接回 0
 void Climb_LegHome(void)
@@ -19,8 +22,6 @@ void ClimbTask(void *argument)
 {
     static uint8_t front_out; // 前腿 1 伸出
     static uint8_t mid_out;   // 中腿 1 伸出
-    static float speed_cmd;   // 规划后的当前速度
-    float speed;              // 按键给的目标速度
 
     (void)argument;
 
@@ -47,8 +48,8 @@ void ClimbTask(void *argument)
         //         up_target = 40.0f;
         // }
 
-        // PD9 后腿 14 和 0 互切
-        if (Handle_KeyRelease(eKeyLeft8))
+        // PD9 后腿 14 和 0 互切；微调时让给右臂关节 4
+        if (arm_fine == 0U && Handle_KeyRelease(eKeyLeft8))
         {
             if (up_target > 7.0f)
                 up_target = 0.0f;

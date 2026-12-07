@@ -17,6 +17,7 @@ typedef struct
 	float actual_dt35_distance;
 	float target_dt35_distance;
     int dt35_num[3];
+    uint32_t last_ms;       //最后一帧的时刻，断线判断用
 }DT35_Move;
 
 extern DT35_Move dt35_front;

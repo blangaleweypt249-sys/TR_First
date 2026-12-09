@@ -28,7 +28,7 @@ bool Check_State(int *num, int timeout)
     return false;
 }
 
-//灯语：断联红，遥控卡顿黄，DT35 定距蓝，正常紫
+//灯语：断联红，遥控卡顿黄，DT35 定距蓝，lidar 定位粉，正常紫
 static void Led_Tick(void)
 {
     static uint8_t led_color = 0xFFU;
@@ -38,6 +38,8 @@ static void Led_Tick(void)
         color = 0U;                 //红
     else if (Handle_Gap() > 100U)   //100ms 没新帧，遥控卡顿/掉频
         color = 1U;                 //黄
+    else if (Locate_Busy() != 0U && locate_source == eLocateByLidar)//lidar 定位中
+        color = 4U;                 //粉
     else if (Locate_Busy() != 0U)   //DT35 定距中
         color = 2U;                 //蓝
     else
@@ -54,8 +56,10 @@ static void Led_Tick(void)
         WS2812B_SetAll(&ws2812b, 32U, 32U, 0U);        //黄
     else if (color == 2U)
         WS2812B_SetAll(&ws2812b, 0U, 0U, 32U);         //蓝
-    else
+    else if (color == 3U)
         WS2812B_SetAll(&ws2812b, 32U, 0U, 32U);        //紫 = 红 + 蓝
+    else
+        WS2812B_SetAll(&ws2812b, 32U, 8U, 16U);        //粉 = 红 + 一点蓝
 
     WS2812B_Show(&ws2812b);
 }

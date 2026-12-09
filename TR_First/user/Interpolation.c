@@ -1,4 +1,5 @@
 #include "Interpolation.h"
+#include "helm_chassis.h"
 
 void Interpolation_Init(Interpolation_t *motor)
 {
@@ -83,4 +84,26 @@ float Interpolation_PositionCommand(Interpolation_t *motor, float current_pos, f
     }
 
     return motor->actual_pos;
+}
+
+//按进度插值：progress 0 输出 start，1 输出 target，中间线性
+float Interpolation_By_Progress(float start, float target, float progress)
+{
+    if (progress <= 0.0f)
+        return start;
+    if (progress >= 1.0f)
+        return target;
+
+    return start + (target - start) * progress;
+}
+
+//角度按最短路径插值，结果 wrap 到 -PI~PI
+float Interpolation_Angle(float start, float target, float progress)
+{
+    if (progress <= 0.0f)
+        return start;
+    if (progress >= 1.0f)
+        return target;
+
+    return wrap_pi(start + wrap_pi(target - start) * progress);
 }

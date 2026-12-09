@@ -15,7 +15,6 @@ enum
     W5500_UDP_MODE = 0x02U, W5500_UDP_READY = 0x22U
 };
 
-//Jetson 有线 192.168.7.10，W5500 192.168.7.100，UDP 5000
 static uint8_t w5500_mac[6] = {0x02U, 0x08U, 0xDCU, 0x12U, 0x34U, 0x56U};
 static uint8_t w5500_ip[4] = {192U, 168U, 7U, 100U};
 static uint8_t w5500_mask[4] = {255U, 255U, 255U, 0U};
@@ -23,6 +22,7 @@ static const uint8_t w5500_peer[4] = {192U, 168U, 7U, 10U};
 static uint8_t w5500_port[2] = {0x13U, 0x88U};
 
 W5500 w5500;
+uint8_t w5500_buf[8U + 64U];//UDP 头 + 一帧，0x03 是 38 字节
 
 //一次片选搬 3 字节 SPI 头 + 数据，VDM 控制字 = 块 | 写位
 static void W5500_Transfer(W5500 *w, uint8_t block, uint16_t addr, uint8_t *buf, uint16_t len, uint8_t write)
@@ -164,6 +164,14 @@ static void W5500_Frame(W5500 *w, const uint8_t *f, uint16_t len)
     w->valid = 1U;
 }
 
+static void W5500_HardReset(void)
+{
+    HAL_GPIO_WritePin(W5500_RST_GPIO_Port, W5500_RST_Pin, GPIO_PIN_RESET);
+    osDelay(10);
+    HAL_GPIO_WritePin(W5500_RST_GPIO_Port, W5500_RST_Pin, GPIO_PIN_SET);
+    osDelay(50);//等 W5500 起来
+}
+
 uint8_t W5500_Init(W5500 *w, SPI_HandleTypeDef *hspi, GPIO_TypeDef *cs_port, uint16_t cs_pin)
 {
     uint8_t value;
@@ -181,7 +189,9 @@ uint8_t W5500_Init(W5500 *w, SPI_HandleTypeDef *hspi, GPIO_TypeDef *cs_port, uin
 
     HAL_GPIO_WritePin(cs_port, cs_pin, GPIO_PIN_SET);
 
-    //0x04 确认模块在，再软复位，不依赖 RST 引脚
+    W5500_HardReset();//先硬复位，MCU 复位后 W5500 也跟着回到干净状态
+
+    //0x04 确认模块在，再软复位
     w->version = W5500_ReadByte(w, W5500_COMMON, W5500_VERSION);
     if (w->version != 0x04U)
         return 0U;
@@ -206,7 +216,6 @@ uint8_t W5500_Init(W5500 *w, SPI_HandleTypeDef *hspi, GPIO_TypeDef *cs_port, uin
 uint8_t W5500_Poll(W5500 *w)
 {
     uint8_t state;
-    uint8_t buf[8U + 64U];//UDP 头 + 一帧，0x03 是 38 字节
     uint16_t queued;
     uint16_t rd;
     uint16_t len;
@@ -233,8 +242,8 @@ uint8_t W5500_Poll(W5500 *w)
         return !w->error;
 
     rd = W5500_Read16(w, W5500_S0, W5500_SN_RX_RD);
-    W5500_Transfer(w, W5500_RX, rd, buf, 8U, 0U);//UDP 头：源 IP、源端口、载荷长度
-    len = (uint16_t)(((uint16_t)buf[6] << 8) | buf[7]);
+    W5500_Transfer(w, W5500_RX, rd, w5500_buf, 8U, 0U);//UDP 头：源 IP、源端口、载荷长度
+    len = (uint16_t)(((uint16_t)w5500_buf[6] << 8) | w5500_buf[7]);
 
     if (len > 2048U - 8U)//超过 socket 缓冲，重开
     {
@@ -245,18 +254,18 @@ uint8_t W5500_Poll(W5500 *w)
         return !w->error;
 
     if (len <= 64U)
-        W5500_Transfer(w, W5500_RX, (uint16_t)(rd + 8U), &buf[8], len, 0U);
+        W5500_Transfer(w, W5500_RX, (uint16_t)(rd + 8U), &w5500_buf[8], len, 0U);
 
     //每轮只收一包，不管认不认识都推进读指针
     W5500_Write16(w, W5500_S0, W5500_SN_RX_RD, (uint16_t)(rd + 8U + len));
     W5500_WriteByte(w, W5500_S0, W5500_SN_CR, W5500_RECV);
 
-    if (len > 64U || memcmp(buf, w5500_peer, 4U) != 0)
+    if (len > 64U || memcmp(w5500_buf, w5500_peer, 4U) != 0)
     {
         w->drop++;
         return !w->error;
     }
 
-    W5500_Frame(w, &buf[8], len);
+    W5500_Frame(w, &w5500_buf[8], len);
     return !w->error;
 }

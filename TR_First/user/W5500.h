@@ -4,7 +4,6 @@
 #include "main.h"
 #include "spi.h"
 
-//W5500 网口：SPI1 + PA15 片选，UDP 收 Jetson 的位姿帧
 typedef struct
 {
     SPI_HandleTypeDef *hspi;
@@ -28,6 +27,7 @@ typedef struct
 } W5500;
 
 extern W5500 w5500;
+extern uint8_t w5500_buf[8U + 64U];//收包缓冲，调试 watch
 
 uint8_t W5500_Init(W5500 *w, SPI_HandleTypeDef *hspi, GPIO_TypeDef *cs_port, uint16_t cs_pin);
 uint8_t W5500_Poll(W5500 *w);

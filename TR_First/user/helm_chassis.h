@@ -68,6 +68,7 @@ void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle);
 float wrap_pi(float angle);
 float wrap_angle(float angle);
 void Min_Angle(float *delta, float *speed);
+float Min_Angle_Target(float actual, float target);
 bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i);
 
 #endif

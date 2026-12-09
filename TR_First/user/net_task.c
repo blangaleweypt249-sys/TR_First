@@ -19,12 +19,14 @@ void NetTask(void *argument)
         if (ready)
             ready = W5500_Poll(&w5500);
         else
-            ready = W5500_Init(&w5500, &hspi1, W5500_CS_GPIO_Port, W5500_CS_Pin);
+            ready = W5500_Init(&w5500, &hspi6, W5500_CS_GPIO_Port, W5500_CS_Pin);
 
         lidar.x = w5500.x_mm / 1000.0f;
         lidar.y = w5500.y_mm / 1000.0f;
         lidar.z = w5500.z_mm / 1000.0f;
+        lidar.valid = w5500.valid;
+        lidar.last_ms = w5500.pose_ms;//100Hz 位姿，定位里按这个判超时
 
-        osDelay(ready ? 5U : 100U); //正常 5ms 一包；模块没起来 100ms 再探
+        osDelay(ready ? 5U : 100U); 
     }
 }

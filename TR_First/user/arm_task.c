@@ -62,7 +62,7 @@ static void Arm_FineStep(void)
     else
         return;
 
-    if (arm_fine_joint < 4) //左臂单独反向，右臂不动
+    if (arm_fine_joint < 2) //左臂前俩个关节反向
         step = -step;
 
     if ((arm_fine_joint & 3) == 0)
@@ -71,7 +71,8 @@ static void Arm_FineStep(void)
         step *= 0.002f; //关节2~4 是弧度
 
     arm->target[arm_fine_joint & 3] += step;
-    arm->interp.ms = 0U;
+    for (uint8_t i = 0U; i < 4U; i++)
+        arm->interp.ms[i] = 0U;
 }
 
 //遥控：按键 → 姿态/动作

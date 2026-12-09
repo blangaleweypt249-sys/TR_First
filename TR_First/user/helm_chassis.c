@@ -64,6 +64,17 @@ void Min_Angle(float *delta, float *speed)
     }
 }
 
+//最小yaw角优化
+float Min_Angle_Target(float actual, float target)
+{
+    if (actual - target > PI)
+        target += 2.0f * PI;
+    else if (actual - target < -PI)
+        target -= 2.0f * PI;
+
+    return target;
+}
+
 float CosKspeed(float set_angle, float actual_angle)
 {
     float delta = wrap_angle(set_angle - actual_angle) * (PI / 180.0f);
@@ -238,16 +249,20 @@ float speed_planning(float target, float *last_target, float accel_step, float d
 
 void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle)
 {
-    
-    if (world_speed->vx > 0.005f && world_speed->vx < 0.03f)
-        world_speed->vx = 0.03f;
-    else if (world_speed->vx < -0.005f && world_speed->vx > -0.03f)
-        world_speed->vx = -0.03f;
+    if (world_speed->vx > 0.016f && world_speed->vx < 0.03f)
+        world_speed->vx = 0.04f;
+    else if (world_speed->vx < -0.016f && world_speed->vx > -0.03f)
+        world_speed->vx = -0.04f;
 
-    if (world_speed->vy > 0.005f && world_speed->vy < 0.03f)
-        world_speed->vy = 0.03f;
-    else if (world_speed->vy < -0.005f && world_speed->vy > -0.03f)
-        world_speed->vy = -0.03f;
+    if (world_speed->vy > 0.016f && world_speed->vy < 0.03f)
+        world_speed->vy = 0.04f;
+    else if (world_speed->vy < -0.016f && world_speed->vy > -0.03f)
+        world_speed->vy = -0.04f;
+
+    if(fabsf(world_speed->vx) <= 0.016f)
+        world_speed->vx = 0.0f;
+    if(fabsf(world_speed->vy) <= 0.016f)
+        world_speed->vy = 0.0f;
 
     float cos_angle = cosf(imu_angle);
     float sin_angle = sinf(imu_angle);
@@ -293,7 +308,6 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
         return true;
     }
 
-    //电流超过 6000（电调原始值）且 5ms 内转角不到 0.3°，算没动
     if (fabsf((float)motor->Feedback_current) > 6000.0f &&
         fabsf(motor->Feedback_angle - last_angle[i]) < 0.3f)
     {

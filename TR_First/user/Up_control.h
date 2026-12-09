@@ -10,10 +10,10 @@
 #include "Interpolation.h"
 
 /*--------------------------------- 类型 ---------------------------------*/
-//一条臂的插值：4 个关节一起走一条 S 曲线，时长按最大误差算
+//插值，按误差算时间
 typedef struct
 {
-    uint16_t ms;                //本次动作时长，0 = 直接到位不插值
+    uint16_t ms[4];             //每个关节自己的插值时长，0 = 直接到位不插值
     Interpolation_t joint[4];
     float last[4];              //上一拍下发的位置，下次插值的起点
 }Arm_Interp;
@@ -52,6 +52,8 @@ typedef enum
     eUpGround2,         //取大地二层块
     eUpSpirit,          //取灵石
     eUpVertical,        //竖直摆放
+    eUpStoreSky,        //左臂存天空块
+    eUpGroundStore,     //右臂存大地块/取出
 }Up_State;
 
 //一个关节的稳定判断：上一拍位置 + 连续稳定计数
@@ -81,32 +83,39 @@ extern const float vertical_pos[2][4];      //竖直放置等待
 extern const float vertical_put_pos[4];     //竖直放置：只有右臂
 extern const float suck_ball_pos[4];        //吸球：只有左臂动
 extern const float ball_done_pos[4];        //取球完毕：只有左臂动
+extern const float store_sky_pos[4];        //存天空块位：只有左臂动
+extern const float store_ground_pos[4];     //存大地块位：只有右臂动
 
 /*--------------------------------- 接口 ---------------------------------*/
-void Up_Init(void);                         //关节+滑台初始化、使能、回零
+void Up_Init(void);                         
 
-void Arm_PosTick(void);                     //10ms 调一次，内部 200ms 读一次大臂位置
-void Arm_StageTick(void);                   //分段状态机，10ms 调一次
-void Arm_Suction_Off(void);                 //放下 100ms 后关气路
+void Arm_PosTick(void);                     
+void Arm_StageTick(void);                   
+void Arm_Suction_Off(void);                 
 
-void Arm_Send(Arm *arm);                    //按目标下发 4 个关节 + 滑台，10ms 调一次
-void Arm_MoveTo(Arm *arm, const float *pos);//改目标，直接到位，不插值
-void Arm_Home(Arm *arm);                    //回零：4 个关节目标都置 0
-void Arm_Hold(Arm *arm);                    //停动作，目标同步实际位置，微调用
-void Arm_Suction(Arm *arm, uint8_t cmd);    //0 全关 1 吸取 2 放下
-void Arm_SlideToggle(void);                 //右臂底座滑台两档：320 / 0
+void Arm_Send(Arm *arm);                    
+void Arm_MoveTo(Arm *arm, const float *pos);
+void Arm_Home(Arm *arm);                    
+void Arm_Hold(Arm *arm);                    
+void Arm_Suction(Arm *arm, uint8_t cmd);    
+void Arm_SlideToggle(void);                 
 
-//按键动作入口，内部状态都留在本模块
-void Arm_SuckGround1(void);                 //取大地一层块，两臂
-void Arm_SuckSky2(void);                    //取二个天空块，两臂
-void Arm_SuckGround2(void);                 //取大地二层块，两臂
-void Arm_SuckSpirit(void);                  //取灵石，只有左臂
-void Arm_HomeAll(void);                     //回零，按当前状态决定先等大臂还是直接回
-void Arm_EnterVertical(void);               //竖直摆放：先摆等待位，稳了右臂抬关节1，再放末端
-void Arm_Suction_Toggle(void);              //左右气路一起切
-void Arm_Suction_Left(void);                //只切左吸盘
-void Arm_Suction_Right(void);               //只切右吸盘
-void Arm_Suction_One(void);                 //单侧松开：先右后左
-void Arm_SlideHome(void);                   //滑台回 0
+//按键动作入口
+void Arm_SuckGround1(void);                 
+void Arm_SuckSky2(void);                    
+void Arm_SuckGround2(void);                 
+void Arm_SuckSpirit(void);                  
+void Arm_HomeAll(void);                     
+void Arm_EnterVertical(void);               
+void Arm_Suction_Toggle(void);              
+void Arm_Suction_Left(void);                
+void Arm_Suction_Right(void);               
+void Arm_Suction_One(void);                 
+void Arm_SlideHome(void);                   
+
+//存块
+void Arm_EnterStoreSky(void);               
+void Arm_ExitStoreSky(void);                
+void Arm_StoreGround_Toggle(void);          
 
 #endif

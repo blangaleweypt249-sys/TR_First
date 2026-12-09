@@ -26,6 +26,15 @@ static Arm_Wait vert_wait;
 //普通取放收尾
 static Arm_Wait action_wait[2];
 
+//左臂存天空块：0 空闲 1 等到位 2 吸后等 1 秒 3 放左臂后等 1.5 秒 4 退出回到位 5 放开上吸盘后等 1.5 秒
+static uint8_t sky_step;
+static Arm_Wait sky_wait;
+
+//右臂存大地块：0 空闲 1 等到位 2 存后等 100ms 3 取后等 1 秒 4 回零后等 1 秒
+static uint8_t ground_step;
+static uint8_t ground_takeout = 1U;//0 存 1 取出，初值 1 让第一次按下变成存
+static Arm_Wait ground_wait;
+
 /*-------------------------------- 姿态表 ---------------------------------*/
 //关节 1~4 目标：关节1 单位度，关节2~4 弧度；第一维 0 左臂 1 右臂
 
@@ -42,13 +51,13 @@ const float suck_ball_pos[4] =
     -66.0f, -0.73f, -0.00f, -1.05f,
 };
 
-//取球完毕：只有左臂动 1
+//取球完毕：只有左臂动
 const float ball_done_pos[4] =
 {
     -66.0f, -0.73f, -0.123f, 0.00f,
 };
 
-//取两个天空块(横着吸) 1 左臂稍微往右一点吸取
+//取两个天空块(横着吸)
 const float sky_block_pos[2][4] =
 {
     {-163.0f, -1.0f, 0.05f, 1.2f},
@@ -59,7 +68,7 @@ const float sky_block_pos[2][4] =
 const float vertical_pos[2][4] =
 {
     {-143.0f, -0.35f, -0.00f, 1.48f},
-    {103.0f, 1.75f, -1.7f, 1.90f},
+    {103.0f, 1.75f, -1.7f, 1.31f},
 };
 
 //竖直放置：只有右臂
@@ -73,6 +82,18 @@ const float layer2_pos[2][4] =
 {
     {-87.0f, -0.64f, -0.0f, 0.31f},
     {74.0f, 0.64f, -0.05f, 0.72f},
+};
+
+//存天空块：只有左臂动
+const float store_sky_pos[4] =
+{
+    -4.0f, 1.15f, 0.0f, 2.07f,
+};
+
+//存大地块：只有右臂动
+const float store_ground_pos[4] =
+{
+    0.0f, -0.6f, 0.0f, 1.9f,
 };
 
 /*------------------------------ 单臂基础动作 ------------------------------*/
@@ -94,7 +115,9 @@ static float Arm_JointPos(Arm *arm, uint8_t i)
 void Arm_MoveTo(Arm *arm, const float *pos)
 {
     arm->vertical = 0U;
-    arm->interp.ms = 0U;
+
+    for (uint8_t i = 0U; i < 4U; i++)
+        arm->interp.ms[i] = 0U;
 
     arm->target[0] = pos[0];
     arm->target[1] = pos[1];
@@ -125,7 +148,8 @@ void Arm_Hold(Arm *arm)
     for (uint8_t i = 0U; i < 4U; i++)
         arm->target[i] = Arm_JointPos(arm, i);
 
-    arm->interp.ms = 0U;
+    for (uint8_t i = 0U; i < 4U; i++)
+        arm->interp.ms[i] = 0U;
 }
 
 //按误差插值到 pos：4 个关节一起走一条曲线，时长取最大关节误差
@@ -144,14 +168,14 @@ static void Arm_InterpTo(Arm *arm, const float *pos)
         Interpolation_Init(&arm->interp.joint[i]); //从现在这一拍重新起曲线
         arm->interp.last[i] = cur;
 
-        if (i == 0U) //关节1 是度，换成弧度和其它关节比
+        if (i == 0U) 
             e *= PI / 180.0f;
 
         if (e > err)
             err = e;
     }
 
-    //五次多项式峰值速度是 1.875*Δ/T，按 2.7rad/s 算 T(ms)=900*Δ，限 0.25~1.5 秒
+    //五次多项式插值速度
     ms = 900.0f * err;
 
     if (ms < 250.0f)
@@ -160,35 +184,35 @@ static void Arm_InterpTo(Arm *arm, const float *pos)
     if (ms > 1500.0f)
         ms = 1500.0f;
 
-    arm->interp.ms = (uint16_t)ms;
+    arm->interp.ms[0] = (uint16_t)ms;
+    arm->interp.ms[1] = (uint16_t)ms;
+    arm->interp.ms[2] = (uint16_t)ms;
+    arm->interp.ms[3] = (uint16_t)ms;
 }
 
 //一个臂 4 个关节串着发：先算出这一拍的位置，再依次下发
 void Arm_Send(Arm *arm)
 {
     float cmd[4];
-    uint8_t interp;
 
     if (arm_set_home) //标零模式只发标零帧，不动电机
         return;
 
-    interp = (arm->interp.ms != 0U) ? 1U : 0U;
-
     for (uint8_t i = 0U; i < 4U; i++)
     {
-        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i],arm->target[i], interp, arm->interp.ms);
+        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i], arm->target[i],
+                                               (arm->interp.ms[i] != 0U) ? 1U : 0U, arm->interp.ms[i]);
         arm->interp.last[i] = cmd[i];
     }
 
     MG5010E_SpeedPos(&arm->joint1, cmd[0], 17.0f);
 
-    //竖直动作里右臂关节2 换现在这套 kp/kd，其他动作和回零都用旧参数 27/4
     RS00_Mit(&arm->joint2, 0, cmd[1], 0, arm->vertical ? 50.0f : 27.0f, arm->vertical ? 5.0f : 4.0f, 0, 0);
 
     RS05_Mit(&arm->joint3, 0, cmd[2], 0, 18, 2, 0, 0);
     RS05_Mit(&arm->joint4, 0, cmd[3], 0, 25, 2, 0, 0);
 
-    if (arm->has_slide) //右臂底座滑台，和关节一起发
+    if (arm->has_slide)
         DJI_Position(&arm->slide, arm->slide_target);
 }
 
@@ -239,6 +263,26 @@ void Arm_Suction_Off(void)
 
     if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 35U))
         Arm_Suction(&right_arm, 0U);
+}
+
+//上吸盘：0 全关 1 吸取 2 放下
+static void Sky_Suction(uint8_t cmd)
+{
+    if (cmd == 1U)
+    {
+        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_RESET);
+    }
+    else if (cmd == 2U)
+    {
+        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_SET);
+    }
+    else
+    {
+        HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_RESET);
+    }
 }
 
 /*------------------------------ 分段状态机 -------------------------------*/
@@ -338,7 +382,7 @@ static void Arm_ActionStage(void)
     up_state = eUpIdle;
 }
 
-//竖直摆放：先 2、3、4 稳，再抬关节1 稳，最后末端放下来
+//竖直摆放：等待位稳住以后，末端再放下来
 static void Arm_VerticalStage(void)
 {
     if (vert_step == 0U)
@@ -347,30 +391,128 @@ static void Arm_VerticalStage(void)
     if (Arm_AllStill(&right_arm, &vert_wait) == 0U)
         return;
 
-    if (vert_step == 1U) //2、3、4 稳了，抬关节1
+    if (vert_step == 1U)//等待位稳了，末端放下来
     {
-        Arm_InterpTo(&right_arm, vertical_pos[1]);
-        right_arm.interp.ms = 1800U; //5010 慢一点
-        right_arm.vertical = 1U;
+        Arm_InterpTo(&right_arm, vertical_put_pos);
 
         vert_step = 2U;
         Arm_WaitBegin(&right_arm, &vert_wait);
         return;
     }
 
-    if (vert_step == 2U) //关节1 抬稳了，末端放下来
-    {
-        Arm_InterpTo(&right_arm, vertical_put_pos);
-
-        vert_step = 3U;
-        Arm_WaitBegin(&right_arm, &vert_wait);
-        return;
-    }
-
-    vert_step = 0U; //末端也稳了，收工
+    vert_step = 0U; //放好了，收工
     up_state = eUpIdle;
 }
 
+//存天空块：左臂到位稳住 → 上吸盘吸 → 1 秒后放左臂 → 1.5 秒后回零
+static void Arm_StoreSkyStage(void)
+{
+    if (sky_step == 0U)
+        return;
+
+    if (sky_step == 1U)//等左臂到位
+    {
+        if (Arm_AllStill(&left_arm, &sky_wait) == 0U)
+            return;
+
+        Sky_Suction(1U);//上吸盘吸住
+        sky_wait.tick = HAL_GetTick();
+        sky_step = 2U;
+        return;
+    }
+
+    if (sky_step == 2U)//1 秒后放左臂吸盘
+    {
+        if (HAL_GetTick() - sky_wait.tick < 1000U)
+            return;
+
+        Arm_Suction(&left_arm, 2U);
+        sky_wait.tick = HAL_GetTick();
+        sky_step = 3U;
+        return;
+    }
+
+    if (sky_step == 4U)//退出：回到存块位吸住
+    {
+        if (Arm_AllStill(&left_arm, &sky_wait) == 0U)
+            return;
+
+        Sky_Suction(2U);//放开上吸盘
+        sky_wait.tick = HAL_GetTick();
+        sky_step = 5U;
+        return;
+    }
+
+    if (HAL_GetTick() - sky_wait.tick < 1500U)//1.5 秒后收尾
+        return;
+
+    Arm_Home(&left_arm);
+
+    if (sky_step == 3U)//存完：重新开成吸取状态，留着再按
+        Arm_Suction(&left_arm, 1U);
+
+    sky_step = 0U;
+    up_state = eUpIdle;
+}
+
+//存大地块/取出：右臂到位后放块或吸块，再等一会回零
+static void Arm_GroundStage(void)
+{
+    if (ground_step == 0U)
+        return;
+
+    if (ground_step == 1U)//等右臂到存块位
+    {
+        if (Arm_AllStill(&right_arm, &ground_wait) == 0U)
+            return;
+
+        if (ground_takeout == 0U)//存：放块，关夹爪
+        {
+            Arm_Suction(&right_arm, 2U);
+            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);
+            ground_wait.tick = HAL_GetTick();
+            ground_step = 2U;
+        }
+        else//取：吸住，开夹爪
+        {
+            Arm_Suction(&right_arm, 1U);
+            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);
+            ground_wait.tick = HAL_GetTick();
+            ground_step = 3U;
+        }
+        return;
+    }
+
+    if (ground_step == 2U)//存：100ms 后回零，重新吸住
+    {
+        if (HAL_GetTick() - ground_wait.tick < 100U)
+            return;
+
+        Arm_Home(&right_arm);
+        Arm_Suction(&right_arm, 1U);
+        ground_step = 0U;
+        up_state = eUpIdle;
+        return;
+    }
+
+    if (ground_step == 3U)//取：1 秒后回零
+    {
+        if (HAL_GetTick() - ground_wait.tick < 1000U)
+            return;
+
+        Arm_Home(&right_arm);
+        ground_wait.tick = HAL_GetTick();
+        ground_step = 4U;
+        return;
+    }
+
+    if (HAL_GetTick() - ground_wait.tick < 1000U)//回零 1 秒后关夹爪
+        return;
+
+    HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);
+    ground_step = 0U;
+    up_state = eUpIdle;
+}
 //状态机每拍走一次：看 up_state 决定跑哪一路
 void Arm_StageTick(void)
 {
@@ -382,6 +524,10 @@ void Arm_StageTick(void)
     {
         Arm_VerticalStage();
     }
+    else if (up_state == eUpStoreSky)
+        Arm_StoreSkyStage();
+    else if (up_state == eUpGroundStore)
+        Arm_GroundStage();
 }
 
 /*------------------------------ 按键动作入口 ------------------------------*/
@@ -453,9 +599,47 @@ void Arm_HomeAll(void)
         Arm_Home(&left_arm);
         Arm_Home(&right_arm);
     }
+
+    if (up_state == eUpStoreSky || up_state == eUpGroundStore)//存块状态回零：停分段、退状态，上吸盘不动
+    {
+        sky_step = 0U;
+        ground_step = 0U;
+        up_state = eUpIdle;
+    }
 }
 
-//竖直摆放：两臂先摆到等待位，稳了右臂抬关节1，再放末端
+//存天空块：左臂先进存块位，稳了交给上吸盘
+void Arm_EnterStoreSky(void)
+{
+    up_state = eUpStoreSky;
+    sky_step = 1U;
+    Arm_WaitBegin(&left_arm, &sky_wait);
+    Arm_MoveTo(&left_arm, store_sky_pos);
+}
+
+//存天空块：退出，回存块位吸住，稳了放开上吸盘
+void Arm_ExitStoreSky(void)
+{
+    up_state = eUpStoreSky;
+    sky_step = 4U;
+    Arm_WaitBegin(&left_arm, &sky_wait);
+    Arm_MoveTo(&left_arm, store_sky_pos);
+    Arm_Suction(&left_arm, 1U);
+}
+
+//存大地块/取出：奇数次存、偶数次取出，只动右臂
+void Arm_StoreGround_Toggle(void)
+{
+    ground_takeout = (ground_takeout == 0U) ? 1U : 0U;
+
+    up_state = eUpGroundStore;
+    ground_step = 1U;
+    Arm_WaitBegin(&right_arm, &ground_wait);
+    Arm_MoveTo(&right_arm, store_ground_pos);
+    HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);//一按下就先打开夹爪
+}
+
+//竖直摆放：左臂直接到等待位，右臂四个关节一起插值到等待位
 void Arm_EnterVertical(void)
 {
     float pos[4];
@@ -464,12 +648,16 @@ void Arm_EnterVertical(void)
 
     Arm_MoveTo(&left_arm, vertical_pos[0]);
 
-    pos[0] = right_arm.target[0]; //关节1 先不动
+    //2、3、4 按原来的速度插值过去（时长仍按这三个的最大误差算）
+    pos[0] = right_arm.target[0];
     pos[1] = vertical_pos[1][1];
     pos[2] = vertical_pos[1][2];
     pos[3] = vertical_pos[1][3];
+    Arm_InterpTo(&right_arm, pos);
 
-    Arm_InterpTo(&right_arm, pos); //右臂 2、3、4 插值过去
+    //大臂跟它们一起动，只把它的时长拉到 1800ms
+    right_arm.target[0] = vertical_pos[1][0];
+    right_arm.interp.ms[0] = 1800U;
     right_arm.vertical = 1U;
 
     vert_step = 1U;

@@ -5,12 +5,13 @@ flo_to_u8 imu_data;
 float Imu_angle;
 int imu_num[3];
 
-static uint8_t imu_clear_flag;
+static uint8_t imu_clear_try;
 
 //给 485 小板发清零帧，让它把 yaw 归零
+//前面补一个哑字节：MAX13488 自动换向会把第一个字节吃掉
 void Imu_ClearYaw(void)
 {
-  const uint8_t clear_cmd[4] = {0xA5U, 0x5AU, 0x01U, 0xFEU};
+  const uint8_t clear_cmd[5] = {0xFFU, 0xA5U, 0x5AU, 0x01U, 0xFEU};
   HAL_UART_Transmit_DMA(&huart7, (uint8_t *)clear_cmd, sizeof(clear_cmd));
 }
 
@@ -25,10 +26,10 @@ void Imu_Analysis(uint8_t *data)
     }
     if((crc&0xFF)==data[5])
     {
-        if(imu_clear_flag == 0U)//第一帧到了说明小板在线，初始化发一次清零
+        if(imu_clear_try < 3U)//前 3 帧各发一次，撞上小板正在发角度也不怕
         {
             Imu_ClearYaw();
-            imu_clear_flag = 1U;
+            imu_clear_try++;
         }
         for(uint8_t i=0;i<4;i++)
         {

@@ -57,8 +57,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define SPI6_NSS_Pin GPIO_PIN_4
-#define SPI6_NSS_GPIO_Port GPIOA
+#define SPI1_NSS_Pin GPIO_PIN_4
+#define SPI1_NSS_GPIO_Port GPIOA
 #define up_air_Pin GPIO_PIN_8
 #define up_air_GPIO_Port GPIOC
 #define left_air_Pin GPIO_PIN_9
@@ -91,6 +91,8 @@ void Error_Handler(void);
 #define LED_GPIO_Port GPIOB
 #define front_leg_Pin GPIO_PIN_7
 #define front_leg_GPIO_Port GPIOB
+#define W5500_RST_Pin GPIO_PIN_9
+#define W5500_RST_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

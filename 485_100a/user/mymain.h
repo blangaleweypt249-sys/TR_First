@@ -7,14 +7,10 @@
 #include "usart.h"
 #include "100A.h"
 
-void Imu_Init(void);
-bool Imu_calibration(void);
 void ImuCalcTask(void *argument);
 void ImuTransTask(void *argument);
 void StateCheckTask(void *argument);
 
-extern osSemaphoreId_t RxsuccessHandle;
-extern osSemaphoreId_t ClearYawHandle;
 extern osSemaphoreId_t CalcOKHandle;
 
 #endif

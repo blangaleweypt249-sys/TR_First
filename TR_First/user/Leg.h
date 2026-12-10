@@ -11,7 +11,7 @@
 
 void Leg_Init(void);
 void Leg_Clear(void);
-void Climb_Leg(float distance);
+void Climb_Leg(float distance, uint32_t ms);   //ms 是插值时长
 void Leg_Front(uint8_t out);    //前腿气缸 1 伸出
 void Leg_Mid(uint8_t out);      //中腿气缸 1 伸出
 

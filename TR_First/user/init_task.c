@@ -28,8 +28,8 @@ static void Periph_Init(void)
     pid_init(&pid_dt35_left, 0.0f, 2.0f, 0.0f, 0.3f, 2500.0f, 0.0f, 1.0f);
     pid_init(&pid_dt35_front, 0.0f, 4.0f, 0.0f, 0.8f, 4000.0f, 0.0f, 1.0f);
     //lidar 定位：x/y 位置环，输入 m，输出 m/s
-    pid_init(&pid_lidar_x, 0.0f, 3.0f, 0.0f, 0.3f, 2.8f, 0.0f, 0.0f);
-    pid_init(&pid_lidar_y, 0.0f, 3.0f, 0.0f, 0.3f, 2.8f, 0.0f, 0.0f);
+    pid_init(&pid_lidar_x, 0.0f, 4.0f, 0.0f, 0.3f, 4.7f, 0.0f, 0.0f);
+    pid_init(&pid_lidar_y, 0.0f, 3.0f, 0.0f, 0.3f, 2.5f, 0.0f, 0.0f);
 
     W25Q128_Init(&w25q128, &hspi1, SPI1_NSS_GPIO_Port, SPI1_NSS_Pin);
 

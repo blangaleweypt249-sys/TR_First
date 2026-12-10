@@ -215,7 +215,7 @@ void Helm_Calibration(void)
     ready_target_initialized = 1U;
 }
 
-//加上速度规划实测效果很一般不如不加，以后再试试
+//速度规划，主要是防止起步打滑或者是起步歪刹车歪的问题
 float speed_planning(float target, float *last_target, float accel_step, float decel_step)
 {
     float current = *last_target;

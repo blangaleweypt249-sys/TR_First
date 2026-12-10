@@ -14,6 +14,7 @@ typedef enum
     eLocateSpirit,      //取灵石：只锁左向
     eLocateSlope,       //斜坡吸附：只锁左向 160mm
     eLocateSlopeAlign,  //对准斜坡：偏航 -180°（就近），雷达锁 x/y
+    eLocateSkyTurn,     //天空块转弯：雷达世界坐标逐点走
 }Locate_Mode;
 
 //定位源：DT35 定距 / lidar 坐标
@@ -33,6 +34,7 @@ void Locate_Run(Speed *body_speed);          //按定位源锁距：DT35 走 mm�
 uint8_t Locate_Busy(void);                   //1 有定位模式开着
 void Locate_Exit(void);                      //退出所有定距/吸附（DT35 和 lidar）
 void Locate_Slope_Guard(void);               //斜坡吸附时左边 DT35 跳到 2m 以上就退出吸附
+void Locate_SkyTurn(void);                   //天空块转弯进/退，暂时没接手柄
 void LocationTask(void *argument);
 
 #endif

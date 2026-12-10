@@ -52,7 +52,7 @@ void Leg_Advance(float speed)
     DJI_Speed(&leg_Right, -speed * ms_to_rpm);//镜像导致
 }
 
-void Climb_Leg(float distance)
+void Climb_Leg(float distance, uint32_t ms)
 {
     //腿最长距离和最短距离限制
     if(distance < 0.0f)
@@ -64,8 +64,8 @@ void Climb_Leg(float distance)
         distance = 42.5f;
     }
 
-    //五次多项式插值，1 秒走到目标
-    distance = Interpolation_PositionCommand(&up_interp, up_interp.actual_pos, distance, 1U, 1000U);
+    //五次多项式插值，时长由调用方给
+    distance = Interpolation_PositionCommand(&up_interp, up_interp.actual_pos, distance, 1U, ms);
 
     //统一传入正值即可
     DJI_Position(&leg_Left, distance * dis_to_pos);

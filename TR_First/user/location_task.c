@@ -18,6 +18,89 @@ uint8_t locate_still;      //yaw 稳了多少拍
 PID pid_lidar_x;
 PID pid_lidar_y;
 
+typedef struct
+{
+    float x;
+    float y;
+    float yaw;
+}Path_Point;
+
+static const Path_Point path_points[] =
+{
+    {3.38f, -0.72f, 3.14f},//1
+    {3.33f, -0.72f, 3.17f},//2
+    {3.28f, -0.72f, 3.19f},//3
+    {3.23f, -0.72f, 3.22f},//4
+    {3.18f, -0.73f, 3.24f},//5
+    {3.13f, -0.73f, 3.27f},//6
+    {3.08f, -0.74f, 3.30f},//7
+    {3.03f, -0.75f, 3.32f},//8
+    {2.99f, -0.76f, 3.35f},//9
+    {2.94f, -0.77f, 3.37f},//10
+    {2.89f, -0.78f, 3.40f},//11
+    {2.84f, -0.79f, 3.42f},//12
+    {2.79f, -0.81f, 3.45f},//13
+    {2.75f, -0.82f, 3.48f},//14
+    {2.70f, -0.84f, 3.50f},//15
+    {2.65f, -0.86f, 3.53f},//16
+    {2.61f, -0.88f, 3.55f},//17
+    {2.56f, -0.90f, 3.58f},//18
+    {2.52f, -0.92f, 3.61f},//19
+    {2.48f, -0.94f, 3.63f},//20
+    {2.43f, -0.97f, 3.66f},//21
+    {2.39f, -0.99f, 3.68f},//22
+    {2.35f, -1.02f, 3.71f},//23
+    {2.31f, -1.04f, 3.73f},//24
+    {2.26f, -1.07f, 3.76f},//25
+    {2.22f, -1.10f, 3.79f},//26
+    {2.19f, -1.13f, 3.81f},//27
+    {2.15f, -1.16f, 3.84f},//28
+    {2.11f, -1.20f, 3.86f},//29
+    {2.07f, -1.23f, 3.89f},//30
+    {2.04f, -1.26f, 3.91f},//31
+    {2.00f, -1.30f, 3.94f},//32
+    {1.97f, -1.33f, 3.97f},//33
+    {1.93f, -1.37f, 3.99f},//34
+    {1.90f, -1.41f, 4.02f},//35
+    {1.87f, -1.45f, 4.04f},//36
+    {1.84f, -1.49f, 4.07f},//37
+    {1.81f, -1.53f, 4.09f},//38
+    {1.78f, -1.57f, 4.12f},//39
+    {1.76f, -1.61f, 4.15f},//40
+    {1.73f, -1.65f, 4.17f},//41
+    {1.71f, -1.69f, 4.20f},//42
+    {1.68f, -1.74f, 4.22f},//43
+    {1.66f, -1.78f, 4.25f},//44
+    {1.64f, -1.82f, 4.27f},//45
+    {1.62f, -1.87f, 4.30f},//46
+    {1.60f, -1.91f, 4.33f},//47
+    {1.58f, -1.96f, 4.35f},//48
+    {1.56f, -2.01f, 4.38f},//49
+    {1.55f, -2.05f, 4.40f},//50
+    {1.53f, -2.10f, 4.43f},//51
+    {1.52f, -2.15f, 4.45f},//52
+    {1.51f, -2.20f, 4.48f},//53
+    {1.50f, -2.25f, 4.51f},//54
+    {1.49f, -2.29f, 4.53f},//55
+    {1.48f, -2.34f, 4.56f},//56
+    {1.47f, -2.39f, 4.58f},//57
+    {1.47f, -2.44f, 4.61f},//58
+    {1.46f, -2.49f, 4.64f},//59
+    {1.46f, -2.54f, 4.66f},//60
+    {1.46f, -2.59f, 4.69f},//61
+    {1.46f, -2.64f, 4.71f},//62
+};
+
+static uint16_t path_index;
+
+//从头开始转，清一次位置环
+static void Locate_SkyTurnStart(void)
+{
+    path_index = 0U;
+    pid_reset(&pid_lidar_x);
+    pid_reset(&pid_lidar_y);
+}
+
 //雷达在线：100Hz 位姿
 static uint8_t Locate_Lidar_Ready(void)
 {
@@ -53,8 +136,10 @@ static uint8_t Locate_Enter(Locate_Mode mode)
 
     switch (mode)
     {
-        case eLocateGround://取大地：前向 + 左向，走 DT35
-            locate_source = eLocateByDt35;
+        case eLocateGround://取大地：优先雷达锁 x/y，DT35 备用
+            locate_source = eLocateByLidar;
+            locate_x = 9.60f;
+            locate_y = -0.80f;
             locate_front_dis = 271.0f;
             locate_left_dis = 378.0f;
             break;
@@ -81,12 +166,17 @@ static uint8_t Locate_Enter(Locate_Mode mode)
             locate_left_dis = 1694.0f;
             break;
 
+        case eLocateSkyTurn://天空块转弯：雷达世界坐标逐点走
+            locate_source = eLocateByLidar;
+            Locate_SkyTurnStart();
+            break;
+
         default:
             break;
     }
 
-    //对准斜坡：雷达没数据就用左侧 DT35 顶
-    if (mode == eLocateSlopeAlign && !Locate_Lidar_Ready())
+    //取大地、对准斜坡：雷达没数据就用 DT35 顶
+    if ((mode == eLocateGround || mode == eLocateSlopeAlign) && !Locate_Lidar_Ready())
         locate_source = eLocateByDt35;
 
     //没数据就不进，别拿旧值跑
@@ -126,7 +216,7 @@ static uint8_t Locate_Enter(Locate_Mode mode)
 //按键：进定位顺手取块开吸盘
 void Locate_Key(void)
 {
-    //PE3 天空块
+    //PE3 天空块对准
     if (Handle_KeyRelease(eKeyRight2))
     {
         if (Locate_Enter(eLocateSky))
@@ -170,6 +260,12 @@ void Locate_Exit(void)
     locate_still = 0U;
 }
 
+//天空块转弯进/退，暂时没接手柄
+void Locate_SkyTurn(void)
+{
+    Locate_Enter(eLocateSkyTurn);
+}
+
 //左侧 DT35 防撞墙：按刹车距离限速，离墙越近允许的靠近速度越小
 void Left_Cbf(DT35_Move *dt35, Speed *body_speed)
 {
@@ -202,13 +298,26 @@ static void Locate_Run_Lidar(Speed *body_speed)
 
     s = hypotf(locate_x - lidar.x, locate_y - lidar.y);//离目标还有多远，m
 
-    //雷达给的是世界系坐标，PID 也出世界系速度，最后统一转车身
+    //世界坐标系
     world_speed.vx = calc_pid(&pid_lidar_x, lidar.x, locate_x);
     world_speed.vy = calc_pid(&pid_lidar_y, lidar.y, locate_y);
     world_speed.vw = 0.0f;
 
     //分档限速
-    if (s > 1.0f)
+    if (locate_mode == eLocateGround)
+    {
+        if (s > 2.5f)
+            allow = 4.3f;
+        else if (s > 1.5f)
+            allow = 2.0f;
+        else if (s > 0.8f)
+            allow = 1.0f;
+        else if (s > 0.3f)
+            allow = 0.4f;
+        else
+            allow = 0.2f;
+    }
+    else if (s > 1.0f)
         allow = 1.8f;
     else if (s > 0.3f)
         allow = 0.6f;
@@ -284,11 +393,80 @@ static void Locate_Run_Dt35(Speed *body_speed)
     body_speed->vy = -calc_pid(&pid_dt35_left, dt35_left.actual_dt35_distance, locate_left_dis) / 1000.0f;//pid 输出 mm/s
 }
 
+//天空块转弯：前视点跟着走，速度恒 1m/s，朝向用前视点的 yaw
+static void Locate_Run_SkyTurn(Speed *body_speed)
+{
+    const Path_Point *p;
+    const uint16_t last = sizeof(path_points) / sizeof(path_points[0]) - 1U;
+    float dx, dy, v, acc;
+    uint16_t i;
+
+    if (lidar.valid == 0U || (uint32_t)(HAL_GetTick() - lidar.last_ms) > 50U)//雷达掉线就停
+    {
+        Locate_Exit();
+        body_speed->vx = 0.0f;
+        body_speed->vy = 0.0f;
+        return;
+    }
+
+    //过点就往前推，2.5m/s 一拍可能跨好几个点
+    while (path_index < last &&
+           hypotf(path_points[path_index].x - lidar.x, path_points[path_index].y - lidar.y) < 0.10f)
+    {
+        path_index++;
+    }
+
+    if (hypotf(path_points[last].x - lidar.x, path_points[last].y - lidar.y) < 0.10f)//到终点了
+    {
+        Locate_Exit();
+        body_speed->vx = 0.0f;
+        body_speed->vy = 0.0f;
+        return;
+    }
+
+    //往前找预瞄点：从车到当前点的距离开始，沿点表累加到 0.6m
+    i = path_index;
+    acc = hypotf(path_points[i].x - lidar.x, path_points[i].y - lidar.y);
+
+    while (i < last && acc < 0.6f)
+    {
+        acc += hypotf(path_points[i + 1U].x - path_points[i].x, path_points[i + 1U].y - path_points[i].y);
+        i++;
+    }
+
+    p = &path_points[i];
+
+    car_angle.target_angle = wrap_pi(p->yaw);//朝向取预瞄点的 yaw
+
+    dx = p->x - lidar.x;
+    dy = p->y - lidar.y;
+    v = hypotf(dx, dy);
+
+    if (v > 0.001f)//速度大小固定 1m/s，方向指向预瞄点
+    {
+        world_speed.vx = dx / v * 1.0f;
+        world_speed.vy = dy / v * 1.0f;
+    }
+    else
+    {
+        world_speed.vx = 0.0f;
+        world_speed.vy = 0.0f;
+    }
+    world_speed.vw = 0.0f;
+
+    World_to_body(&world_speed, body_speed, car_angle.actual_angle);
+}
 //按定位源锁距：DT35 走 mm，lidar 走世界系 m
 void Locate_Run(Speed *body_speed)
 {
     if (locate_mode == eLocateIdle)//没触发
         return;
+
+    if (locate_mode == eLocateSkyTurn)//天空块转弯：世界坐标逐点走
+    {
+        Locate_Run_SkyTurn(body_speed);
+        return;
+    }
 
     if (locate_suc_flag == 0U)//PE3/PE1 先等 yaw 到 -90° 稳住
     {

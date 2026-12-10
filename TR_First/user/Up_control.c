@@ -6,10 +6,10 @@ Arm right_arm;
 
 static Up_State up_state;
 
-//按 id 索引：0 左臂 1 右臂
+//0 左臂 1 右臂
 static Arm *const arm_list[2] = {&left_arm, &right_arm};
 
-//1: 只标零，把臂摆到零位烧一次，标完改回 0 再烧
+//1为标零模式
 static uint8_t arm_set_home;
 
 //放下时刻：0 左臂，1 右臂
@@ -60,8 +60,8 @@ const float ball_done_pos[4] =
 //取两个天空块(横着吸)
 const float sky_block_pos[2][4] =
 {
-    {-163.0f, -1.0f, 0.05f, 1.2f},
-    {151.0f, 1.05f, -0.009f, 1.55f},
+    {-163.0f, -1.0f, 0.0f, 1.2f},
+    {151.0f, 1.05f, -0.009f, 1.57f},
 };
 
 //竖直放置等待
@@ -111,7 +111,7 @@ static float Arm_JointPos(Arm *arm, uint8_t i)
     return arm->joint4.feedback.pos_fed;
 }
 
-//改目标：4 个关节直接到位，不插值
+//改目标位置
 void Arm_MoveTo(Arm *arm, const float *pos)
 {
     arm->vertical = 0U;
@@ -128,7 +128,7 @@ void Arm_MoveTo(Arm *arm, const float *pos)
         vert_step = 0U;
 }
 
-//回零：4 个关节目标都置 0
+//回零
 void Arm_Home(Arm *arm)
 {
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -136,7 +136,7 @@ void Arm_Home(Arm *arm)
     Arm_MoveTo(arm, zero);
 }
 
-//停掉当前动作，把目标改成实际位置，从当前位置开始微调
+//微调函数
 void Arm_Hold(Arm *arm)
 {
     up_state = eUpIdle;
@@ -144,7 +144,7 @@ void Arm_Hold(Arm *arm)
     home_step[1] = 0U;
     vert_step = 0U;
     arm->vertical = 0U;
-
+    
     for (uint8_t i = 0U; i < 4U; i++)
         arm->target[i] = Arm_JointPos(arm, i);
 
@@ -190,7 +190,6 @@ static void Arm_InterpTo(Arm *arm, const float *pos)
     arm->interp.ms[3] = (uint16_t)ms;
 }
 
-//一个臂 4 个关节串着发：先算出这一拍的位置，再依次下发
 void Arm_Send(Arm *arm)
 {
     float cmd[4];
@@ -200,8 +199,7 @@ void Arm_Send(Arm *arm)
 
     for (uint8_t i = 0U; i < 4U; i++)
     {
-        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i], arm->target[i],
-                                               (arm->interp.ms[i] != 0U) ? 1U : 0U, arm->interp.ms[i]);
+        cmd[i] = Interpolation_PositionCommand(&arm->interp.joint[i], arm->interp.last[i], arm->target[i],(arm->interp.ms[i] != 0U) ? 1U : 0U, arm->interp.ms[i]);
         arm->interp.last[i] = cmd[i];
     }
 

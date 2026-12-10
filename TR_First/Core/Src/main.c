@@ -112,7 +112,6 @@ int main(void)
   MX_SPI1_Init();
   MX_USART1_UART_Init();
   MX_UART9_Init();
-  MX_UART5_Init();
   MX_TIM7_Init();
   MX_UART8_Init();
   MX_TIM16_Init();

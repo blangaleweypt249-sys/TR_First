@@ -26,11 +26,5 @@ float Interpolation_PositionCommand(Interpolation_t *motor,
                                     uint8_t enable,
                                     uint32_t run_time_ms);
 
-//按进度插值：progress 0 输出 start，1 输出 target，中间线性
-float Interpolation_By_Progress(float start, float target, float progress);
-
-//角度按最短路径插值：progress 0 输出 start，1 输出 target，结果 wrap 到 -PI~PI
-float Interpolation_Angle(float start, float target, float progress);
-
 #endif
 

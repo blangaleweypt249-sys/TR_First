@@ -11,7 +11,7 @@ typedef struct
     float y;          //摇杆1 上下
     float x2;         //摇杆2 左右
     float y2;         //摇杆2 上下
-    uint8_t shoulder[2]; //肩键：1 按下
+    uint8_t shoulder[2]; //肩键：0 空闲 1 按下 2 下拨
     uint16_t vbat;    //电池分压原始值
     uint8_t key[22];  //22 个按键，1 按下
 } remote_data;

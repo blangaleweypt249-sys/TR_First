@@ -9,6 +9,7 @@ typedef struct
     float x;            //m
     float y;            //m
     float z;            //m
+    float yaw;
     uint8_t valid;      //1 500ms 内收到过位姿
     uint32_t last_ms;   //最后一帧位姿的时刻
 } Lidar;

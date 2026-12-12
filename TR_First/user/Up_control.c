@@ -1,4 +1,4 @@
-#include "Up_control.h"
+﻿#include "Up_control.h"
 
 /*--------------------------------- 句柄 ---------------------------------*/
 Arm left_arm;
@@ -15,6 +15,10 @@ static uint8_t arm_set_home;
 //放下时刻：0 左臂，1 右臂
 static uint32_t suction_off_tick[2];
 
+//上吸盘：0 全关 1 吸取 2 放下
+static uint8_t up_suction;
+static uint32_t up_suction_tick;
+
 //回零：0 空闲 1 等大臂1、2 2 等末端3、4 3 已稳
 static uint8_t home_step[2];
 static Arm_Wait home_wait[2];
@@ -30,7 +34,8 @@ static Arm_Wait action_wait[2];
 static uint8_t sky_step;
 static Arm_Wait sky_wait;
 
-//右臂存大地块：0 空闲 1 等到位 2 存后等 100ms 3 取后等 1 秒 4 回零后等 1 秒
+//右臂存大地块：0 空闲 1 等到位 2 存：上吸盘吸后等 1 秒 3 存：放块后等 100ms
+//               4 取：右臂吸后等 1 秒
 static uint8_t ground_step;
 static uint8_t ground_takeout = 1U;//0 存 1 取出，初值 1 让第一次按下变成存
 static Arm_Wait ground_wait;
@@ -81,7 +86,7 @@ const float vertical_put_pos[4] =
 const float layer2_pos[2][4] =
 {
     {-87.0f, -0.64f, -0.0f, 0.31f},
-    {74.0f, 0.64f, -0.05f, 0.72f},
+    {74.0f, 0.64f, -0.05f, 0.70f},
 };
 
 //存天空块：只有左臂动
@@ -93,7 +98,7 @@ const float store_sky_pos[4] =
 //存大地块：只有右臂动
 const float store_ground_pos[4] =
 {
-    0.0f, -0.6f, 0.0f, 1.9f,
+    94.10f, 3.90f, 0.00f, 0.77f,
 };
 
 /*------------------------------ 单臂基础动作 ------------------------------*/
@@ -253,19 +258,11 @@ void Arm_Suction(Arm *arm, uint8_t cmd)
         Arm_Off(arm);
 }
 
-//放下之后左臂 50ms、右臂 35ms 关气,左臂不好吐
-void Arm_Suction_Off(void)
-{
-    if (left_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[0] > 45U))
-        Arm_Suction(&left_arm, 0U);
-
-    if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 35U))
-        Arm_Suction(&right_arm, 0U);
-}
-
 //上吸盘：0 全关 1 吸取 2 放下
-static void Sky_Suction(uint8_t cmd)
+static void Up_Suction(uint8_t cmd)
 {
+    up_suction = cmd;
+
     if (cmd == 1U)
     {
         HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_SET);
@@ -275,12 +272,26 @@ static void Sky_Suction(uint8_t cmd)
     {
         HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_SET);
+        up_suction_tick = HAL_GetTick();
     }
     else
     {
         HAL_GPIO_WritePin(up_air_GPIO_Port, up_air_Pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(up_realair_GPIO_Port, up_realair_Pin, GPIO_PIN_RESET);
     }
+}
+
+//放下之后左臂 50ms、右臂 35ms 关气,左臂不好吐
+void Arm_Suction_Off(void)
+{
+    if (left_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[0] > 45U))
+        Arm_Suction(&left_arm, 0U);
+
+    if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 35U))
+        Arm_Suction(&right_arm, 0U);
+
+    if (up_suction == 2U && (HAL_GetTick() - up_suction_tick > 50U))//上吸盘放气 50ms 关阀
+        Up_Suction(0U);
 }
 
 /*------------------------------ 分段状态机 -------------------------------*/
@@ -413,7 +424,7 @@ static void Arm_StoreSkyStage(void)
         if (Arm_AllStill(&left_arm, &sky_wait) == 0U)
             return;
 
-        Sky_Suction(1U);//上吸盘吸住
+        Up_Suction(1U);//上吸盘吸住
         sky_wait.tick = HAL_GetTick();
         sky_step = 2U;
         return;
@@ -435,7 +446,7 @@ static void Arm_StoreSkyStage(void)
         if (Arm_AllStill(&left_arm, &sky_wait) == 0U)
             return;
 
-        Sky_Suction(2U);//放开上吸盘
+        Up_Suction(2U);//放开上吸盘
         sky_wait.tick = HAL_GetTick();
         sky_step = 5U;
         return;
@@ -453,7 +464,24 @@ static void Arm_StoreSkyStage(void)
     up_state = eUpIdle;
 }
 
-//存大地块/取出：右臂到位后放块或吸块，再等一会回零
+//存大地块：大臂、小臂按 1.5 秒插值过去，腕部直接到位
+static void Arm_GroundTo(const float *pos)
+{
+    Arm_MoveTo(&right_arm, pos);
+
+    right_arm.interp.ms[0] = 1500U;
+    right_arm.interp.ms[1] = 1500U;
+}
+
+//存大地块回零：大臂、小臂也是 1.5 秒
+static void Arm_GroundHome(void)
+{
+    float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    Arm_GroundTo(zero);
+}
+
+//存/取大地块：上吸盘和右臂接力，块先在上吸盘上再交接
 static void Arm_GroundStage(void)
 {
     if (ground_step == 0U)
@@ -464,50 +492,49 @@ static void Arm_GroundStage(void)
         if (Arm_AllStill(&right_arm, &ground_wait) == 0U)
             return;
 
-        if (ground_takeout == 0U)//存：放块，关夹爪
+        if (ground_takeout == 0U)//存：上吸盘先吸住
         {
-            Arm_Suction(&right_arm, 2U);
-            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);
+            Up_Suction(1U);
             ground_wait.tick = HAL_GetTick();
             ground_step = 2U;
         }
-        else//取：吸住，开夹爪
+        else//取：右臂先吸住
         {
             Arm_Suction(&right_arm, 1U);
-            HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);
             ground_wait.tick = HAL_GetTick();
-            ground_step = 3U;
+            ground_step = 4U;
         }
         return;
     }
 
-    if (ground_step == 2U)//存：100ms 后回零，重新吸住
+    if (ground_step == 2U)//存：1 秒后右臂放块
+    {
+        if (HAL_GetTick() - ground_wait.tick < 1000U)
+            return;
+
+        Arm_Suction(&right_arm, 2U);
+        ground_wait.tick = HAL_GetTick();
+        ground_step = 3U;
+        return;
+    }
+
+    if (ground_step == 3U)//存：100ms 后回零，块留在上吸盘
     {
         if (HAL_GetTick() - ground_wait.tick < 100U)
             return;
 
-        Arm_Home(&right_arm);
+        Arm_GroundHome();
         Arm_Suction(&right_arm, 1U);
         ground_step = 0U;
         up_state = eUpIdle;
         return;
     }
 
-    if (ground_step == 3U)//取：1 秒后回零
-    {
-        if (HAL_GetTick() - ground_wait.tick < 1000U)
-            return;
-
-        Arm_Home(&right_arm);
-        ground_wait.tick = HAL_GetTick();
-        ground_step = 4U;
-        return;
-    }
-
-    if (HAL_GetTick() - ground_wait.tick < 1000U)//回零 1 秒后关夹爪
+    if (HAL_GetTick() - ground_wait.tick < 1000U)//取：1 秒后放开上吸盘，回零
         return;
 
-    HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_RESET);
+    Up_Suction(2U);
+    Arm_GroundHome();
     ground_step = 0U;
     up_state = eUpIdle;
 }
@@ -633,8 +660,7 @@ void Arm_StoreGround_Toggle(void)
     up_state = eUpGroundStore;
     ground_step = 1U;
     Arm_WaitBegin(&right_arm, &ground_wait);
-    Arm_MoveTo(&right_arm, store_ground_pos);
-    HAL_GPIO_WritePin(up_jia_GPIO_Port, up_jia_Pin, GPIO_PIN_SET);//一按下就先打开夹爪
+    Arm_GroundTo(store_ground_pos);
 }
 
 //竖直摆放：左臂直接到等待位，右臂四个关节一起插值到等待位

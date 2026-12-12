@@ -1,10 +1,12 @@
-#include "climb_task.h"
+﻿#include "climb_task.h"
+#include "main.h"
 #include "init_task.h"
 #include "Leg.h"
 #include "Handle.h"
 #include "DJI.h"
 #include "helm_chassis.h"
 #include "arm_task.h"
+#include "dt35.h"
 #include "cmsis_os2.h"
 
 static float up_target;           //后腿伸缩目标，插值在 Climb_Leg 里做
@@ -17,7 +19,7 @@ static GPIO_TypeDef *legs[4]={GPIOB,GPIOB,GPIOD,GPIOC};
 static uint16_t legs_name[4]={GPIO_PIN_10,GPIO_PIN_11,GPIO_PIN_2,GPIO_PIN_12};
 
 
-static uint8_t auto_step;   //0 = 没在跑
+uint8_t auto_step;          //0 = 没在跑，调试看这个
 static Auto_Mode auto_mode;  //空闲/上台阶/下台阶
 static uint32_t auto_tick;
 
@@ -46,26 +48,25 @@ static void Auto_Key(void)
     }
 }
 
-//自动上台阶：1 伸前腿 -> 2 等 0.2s 后腿 20 -> 3 等四个限位都变 1 -> 4 前腿前变 0 收前腿 -> 5 前腿后变 0 伸前腿+后腿40
 static void Auto_Up(void)
 {
     switch (auto_step)
     {
-        case 1://先前腿伸出
+        case 1:
             Leg_Front(1U);
             auto_tick = HAL_GetTick();
             auto_step = 2U;
             break;
 
-        case 2://延时 0.2s 再抬后腿
-            if (HAL_GetTick() - auto_tick < 200U)
+        case 2:
+            if (HAL_GetTick() - auto_tick < 50U)
                 break;
 
             up_target = 20.0f;
             auto_step = 3U;
             break;
 
-        case 3://升起来后四个限位应该都是 1，地上时是 0
+        case 3:
             if (leg_trig_flag[0] == 0U || leg_trig_flag[1] == 0U ||
                 leg_trig_flag[2] == 0U || leg_trig_flag[3] == 0U)
                 break;
@@ -73,21 +74,54 @@ static void Auto_Up(void)
             auto_step = 4U;
             break;
 
-        case 4://前腿前变 0，收前腿
+        case 4:
             if (leg_trig_flag[2] == 0U)
             {
-                Leg_Front(0U);//前腿收回
+                Leg_Front(0U);
                 auto_step = 5U;
             }
             break;
 
-        case 5://前腿后变 0，再伸前腿 + 后腿 40
+        case 5:
             if (leg_trig_flag[1] == 0U)
             {
-                Leg_Front(1U);//前腿伸出
-                up_target = 40.0f;
-                auto_step = 0U;//后面的步骤先不写
+                Leg_Front(1U);
+                up_target = 37.0f;
+                auto_step = 6U;
             }
+            break;
+        
+        case 6:
+            if (leg_trig_flag[1] == 0U || leg_trig_flag[2] == 0U)
+                break;
+
+            auto_step = 7U;
+            break;
+
+        case 7:
+            if (leg_trig_flag[2] == 0U)
+            {
+                Leg_Front(0U);
+                auto_step = 8U;
+            }
+            break;
+
+        case 8:
+            if (leg_trig_flag[2] == 0U &&
+                dt35_front.actual_dt35_distance < 60.0f)
+            {
+                Leg_Mid(1U);
+                auto_tick = HAL_GetTick();
+                auto_step = 9U;
+            }
+            break;
+
+        case 9:
+            if (HAL_GetTick() - auto_tick < 400U)
+                break;
+
+            up_target = 0.0f;
+            auto_step = 0U;
             break;
 
         default:
@@ -109,26 +143,6 @@ void ClimbTask(void *argument)
 
     for (;;)
     {
-        // if (Handle_KeyChange(eKeyUp2))   // 前腿 伸/收
-        // {
-        //     front_out = !front_out;
-        //     Leg_Front(front_out);
-        // }
-        // if (Handle_KeyChange(eKeyUp3))   // 中腿 伸/收
-        // {
-        //     mid_out = !mid_out;
-        //     Leg_Mid(mid_out);
-        // }
-        // if (Handle_KeyChange(eKeyUp4))   // 后腿 0/40 互切
-        // {
-        //     if (up_target > 20.0f)
-        //         up_target = 0.0f;
-        //     else
-        //         up_target = 40.0f;
-        // }
-
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_1, GPIO_PIN_SET);
-
         for(uint8_t i = 0; i<4; i++)
         {
             leg_trig_flag[i] = HAL_GPIO_ReadPin(legs[i],legs_name[i]);
@@ -139,7 +153,7 @@ void ClimbTask(void *argument)
             if (up_target > 7.0f)
                 up_target = 0.0f;
             else
-                up_target = 14.0f;
+                up_target = 13.7f;
         }
 
         //PA7 自动上/下台阶
@@ -156,8 +170,8 @@ void ClimbTask(void *argument)
             Leg_Front(0); // 前腿收回
         }
 
-        //前进那一步才走 0.4m/s
-        speed = (auto_step >= 4U) ? 0.4f : 0.0f;
+        //0.2m/s
+        speed = (auto_step >= 4U && auto_step <= 8U) ? 0.2f : 0.0f;
 
         // 斜率规划：一拍走 0.002 加速、0.004 减速
         speed_cmd = speed_planning(speed, &speed_cmd, 0.002f, 0.004f);

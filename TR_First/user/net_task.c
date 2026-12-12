@@ -24,6 +24,7 @@ void NetTask(void *argument)
         lidar.x = w5500.x_mm / 1000.0f;
         lidar.y = w5500.y_mm / 1000.0f;
         lidar.z = w5500.z_mm / 1000.0f;
+        lidar.yaw = (float)w5500.yaw_urad / 1000000.0f;
         lidar.valid = w5500.valid;
         lidar.last_ms = w5500.pose_ms;//100Hz 位姿，定位里按这个判超时
 

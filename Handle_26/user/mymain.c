@@ -118,6 +118,22 @@ static void Rock_Shape(float x, float y, float *out_x, float *out_y)
     *out_y = y / mag * k * 1000.0f;
 }
 
+//肩键：0 空闲 1 按下 2 下拨
+//实测 左肩 上3722 按下2046 下484，右肩 上484 按下2054 下3725，左右镜像
+static uint8_t Shoulder_Level(uint16_t raw, uint8_t is_left)
+{
+    if (raw < 300U) //空闲
+        return 0U;
+
+    if (raw < 1300U) //低档：左肩下拨、右肩上拨
+        return is_left ? 2U : 0U;
+
+    if (raw < 2900U) //中间：按下
+        return 1U;
+
+    return is_left ? 0U : 2U; //高档：左肩上拨、右肩下拨
+}
+
 //摇杆整体逆时针转个角度：正前方推会带一点左向，补偿底盘装偏
 static void Rock_Rotate(float *x, float *y, float deg)
 {
@@ -133,6 +149,9 @@ static void Rock_Rotate(float *x, float *y, float deg)
 void ScanTask(void *argument)
 {
     uint16_t adc_f[7]; //滤波后的两路摇杆 + 两路肩键 + 电池
+    uint8_t sh_raw[2]; //肩键原始档位
+    static uint8_t sh_level[2]; //消抖后的肩键档位
+    static uint8_t sh_count[2];
     float stick_x;
     float stick_y;
 
@@ -175,8 +194,27 @@ void ScanTask(void *argument)
         remoteData.x2 = stick_x;
         remoteData.y2 = stick_y;
 
-        remoteData.shoulder[0] = (adc_f[5] > 1300U && adc_f[5] < 2900U) ? 1U : 0U;//左肩 PB1，只判按下
-        remoteData.shoulder[1] = (adc_f[4] > 1300U && adc_f[4] < 2900U) ? 1U : 0U;//右肩 PA0，只判按下
+        sh_raw[0] = Shoulder_Level(adc_f[5], 1U);//左肩 PB1
+        sh_raw[1] = Shoulder_Level(adc_f[4], 0U);//右肩 PA0
+
+        //肩键消抖：连续 20ms 不变才认，滤掉上拨路过中间档那 3~6ms 的瞬态
+        for (uint8_t i = 0; i < 2U; i++)
+        {
+            if (sh_raw[i] == sh_level[i])
+            {
+                sh_count[i] = 0U;
+            }
+            else
+            {
+                sh_count[i]++;
+                if (sh_count[i] >= 20U)
+                {
+                    sh_level[i] = sh_raw[i];
+                    sh_count[i] = 0U;
+                }
+            }
+            remoteData.shoulder[i] = sh_level[i];
+        }
         remoteData.vbat = adc_f[6];
 
         HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adcBuffer, 7);//启动下一次，下一拍再取

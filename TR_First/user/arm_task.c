@@ -110,8 +110,11 @@ static void Arm_Key(void)
     if (Handle_KeyRelease(eKeyRight7)) // PB5 滑台
         Arm_SlideToggle();
 
-    if (Handle_KeyChange(eKeyUp4)) // PA4 两个吸盘一起切
+    if (Handle_KeyChange(eKeyUp4)) // 两个吸盘一起切
         Arm_Suction_Toggle();
+
+    if (Handle_KeyChange(eKeyUp5)) // 右臂存块
+        Arm_StoreGround_Toggle();
 
     if (Handle_KeyChange(eKeyUp6)) // PC2 单侧松开
         Arm_Suction_One();

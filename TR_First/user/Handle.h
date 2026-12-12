@@ -12,9 +12,9 @@
 typedef enum
 {
     eKeyUp1 = 0,        //PC4 锁车
-    eKeyUp2,            //PA7 空
+    eKeyUp2,            //PA7 上下台阶
     eKeyUp3,            //PA6 微调
-    eKeyUp4,            //PA3 空
+    eKeyUp4,            //PA3 右臂存块
     eKeyUp5,            //PA4 两个吸盘
     eKeyUp6,            //PC2 单侧松开
     eKeyLeft1 = 6,      //PB11 取地面一层
@@ -57,7 +57,7 @@ typedef struct
   uint8_t up_key[6];
   uint8_t left_key[8];
   uint8_t right_key[8];
-  uint8_t shoulder[2];    //肩键只有 0/1：1 按下
+  uint8_t shoulder[2];    //肩键：0 空闲 1 按下 2 下拨
   int num[3];
 }HandleData;
 

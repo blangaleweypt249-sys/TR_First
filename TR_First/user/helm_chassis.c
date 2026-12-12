@@ -249,19 +249,19 @@ float speed_planning(float target, float *last_target, float accel_step, float d
 
 void World_to_body(Speed *world_speed, Speed *body_speed, float imu_angle)
 {
-    if (world_speed->vx > 0.016f && world_speed->vx < 0.03f)
+    if (world_speed->vx > 0.008f && world_speed->vx < 0.03f)
         world_speed->vx = 0.04f;
-    else if (world_speed->vx < -0.016f && world_speed->vx > -0.03f)
+    else if (world_speed->vx < -0.008f && world_speed->vx > -0.03f)
         world_speed->vx = -0.04f;
 
-    if (world_speed->vy > 0.016f && world_speed->vy < 0.03f)
+    if (world_speed->vy > 0.008f && world_speed->vy < 0.03f)
         world_speed->vy = 0.04f;
-    else if (world_speed->vy < -0.016f && world_speed->vy > -0.03f)
+    else if (world_speed->vy < -0.008f && world_speed->vy > -0.03f)
         world_speed->vy = -0.04f;
 
-    if(fabsf(world_speed->vx) <= 0.016f)
+    if(fabsf(world_speed->vx) <= 0.008f)
         world_speed->vx = 0.0f;
-    if(fabsf(world_speed->vy) <= 0.016f)
+    if(fabsf(world_speed->vy) <= 0.008f)
         world_speed->vy = 0.0f;
 
     float cos_angle = cosf(imu_angle);
@@ -308,8 +308,8 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
         return true;
     }
 
-    if (fabsf((float)motor->Feedback_current) > 6000.0f &&
-        fabsf(motor->Feedback_angle - last_angle[i]) < 0.3f)
+    if (fabsf((float)motor->Feedback_current) > 8000.0f &&
+        fabsf(motor->Feedback_angle - last_angle[i]) < 1.0f)
     {
         stall_cnt[i]++;
     }

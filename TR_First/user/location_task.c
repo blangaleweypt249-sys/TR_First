@@ -138,7 +138,7 @@ static uint8_t Locate_Enter(Locate_Mode mode)
     {
         case eLocateGround://取大地：优先雷达锁 x/y，DT35 备用
             locate_source = eLocateByLidar;
-            locate_x = 9.60f;
+            locate_x = 9.755f;
             locate_y = -0.80f;
             locate_front_dis = 271.0f;
             locate_left_dis = 378.0f;
@@ -372,9 +372,9 @@ static void Locate_Run_Dt35(Speed *body_speed)
 
         //分档限速
         if (s > 2.5f)
-            allow = 4.5f;
+            allow = 4.0f;
         else if (s > 0.8f)
-            allow = 1.5f;
+            allow = 1.2f;
         else if (s > 0.3f)
             allow = 0.5f;
         else

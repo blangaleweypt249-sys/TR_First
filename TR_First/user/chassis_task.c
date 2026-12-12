@@ -17,34 +17,48 @@ typedef struct
 
 static Speed_Plan plan;
 
-//肩键：按一次车身目标角叠 90°
+//肩键：按一次车身目标角叠 90°，下拨微调 0.05（左加右减）
+//bit0/1 按下，bit2/3 下拨
 static void car_angle_key(void)
 {
     static uint8_t shoulder_last;
+    uint8_t now;
 
-    if (handle_data.shoulder[0] == 1U && (shoulder_last & 0x01U) == 0U)
+    now = (uint8_t)((handle_data.shoulder[0] == 1U) |
+                    ((handle_data.shoulder[1] == 1U) << 1) |
+                    ((handle_data.shoulder[0] == 2U) << 2) |
+                    ((handle_data.shoulder[1] == 2U) << 3));
+
+    if ((now & 0x01U) && (shoulder_last & 0x01U) == 0U)
         car_angle.target_angle = wrap_pi(car_angle.target_angle + PI / 2.0f);
-    if (handle_data.shoulder[1] == 1U && (shoulder_last & 0x02U) == 0U)
+    if ((now & 0x02U) && (shoulder_last & 0x02U) == 0U)
         car_angle.target_angle = wrap_pi(car_angle.target_angle - PI / 2.0f);
-    shoulder_last = (uint8_t)((handle_data.shoulder[0] == 1U) | ((handle_data.shoulder[1] == 1U) << 1));
+
+    //下拨：一档 0.05 弧度
+    if ((now & 0x04U) && (shoulder_last & 0x04U) == 0U)
+        car_angle.target_angle = wrap_pi(car_angle.target_angle + 0.05f);
+    if ((now & 0x08U) && (shoulder_last & 0x08U) == 0U)
+        car_angle.target_angle = wrap_pi(car_angle.target_angle - 0.05f);
+
+    shoulder_last = now;
 }
 
 //速度太小舵轮起不来
 static void Speed_Min(Speed *speed)
 {
-    if (speed->vx > 0.016f && speed->vx < 0.03f)
+    if (speed->vx > 0.008f && speed->vx < 0.03f)
         speed->vx = 0.04f;
-    else if (speed->vx < -0.016f && speed->vx > -0.03f)
+    else if (speed->vx < -0.008f && speed->vx > -0.03f)
         speed->vx = -0.04f;
 
-    if (speed->vy > 0.016f && speed->vy < 0.03f)
+    if (speed->vy > 0.008f && speed->vy < 0.03f)
         speed->vy = 0.04f;
-    else if (speed->vy < -0.016f && speed->vy > -0.03f)
+    else if (speed->vy < -0.008f && speed->vy > -0.03f)
         speed->vy = -0.04f;
 
-    if(fabsf(speed->vx) <= 0.016f)
+    if(fabsf(speed->vx) <= 0.008f)
         speed->vx = 0.0f;
-    if(fabsf(speed->vy) <= 0.016f)
+    if(fabsf(speed->vy) <= 0.008f)
         speed->vy = 0.0f;
 }
 
@@ -92,6 +106,7 @@ void ChassisTask(void *argument)
             body_speed.vy = 0.0f;
             body_speed.vw = 0.0f;
         }
+        Imu_du = (Imu_angle/PI) * 180;
         car_angle.actual_angle = Imu_angle;
         car_angle_key();
         Locate_Key();//PE3 天空块、PE1 灵石、PE4 取大地、PE0 对准斜坡、PB7 斜坡吸附

@@ -1,4 +1,4 @@
-﻿#include "helm_chassis.h"
+#include "helm_chassis.h"
 #include "mymain.h"
 
 #define motor_diameter 0.043 // 轮子半径
@@ -146,6 +146,8 @@ void Helm_Calibration(void)
 {
     uint32_t tick = HAL_GetTick();
 
+    static const float helm_search_dir[4] = { 1.0f, 1.0f, 1.0f, -1.0f };
+
     while (!helm_calibration_data.all_helm_success_flag)
     {
         for (uint8_t i = 0; i < 4; i++)
@@ -172,7 +174,8 @@ void Helm_Calibration(void)
             }
             else
             {
-                DJI_Speed(&helm_motor[i], 20.0f);
+                /* 3、4号反向寻找校准位置 */
+                DJI_Speed(&helm_motor[i], 20.0f * helm_search_dir[i]);
             }
         }
 
@@ -308,7 +311,7 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
         return true;
     }
 
-    if (fabsf((float)motor->Feedback_current) > 8000.0f &&
+    if (fabsf((float)motor->Feedback_current) > 9000.0f &&
         fabsf(motor->Feedback_angle - last_angle[i]) < 1.0f)
     {
         stall_cnt[i]++;
@@ -329,3 +332,44 @@ bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i)
     return false;
 }
 
+//速度太小舵轮起不来
+void Helm_SpeedMin(Speed *speed)
+{
+    if (speed->vx > 0.008f && speed->vx < 0.03f)
+        speed->vx = 0.04f;
+    else if (speed->vx < -0.008f && speed->vx > -0.03f)
+        speed->vx = -0.04f;
+
+    if (speed->vy > 0.008f && speed->vy < 0.03f)
+        speed->vy = 0.04f;
+    else if (speed->vy < -0.008f && speed->vy > -0.03f)
+        speed->vy = -0.04f;
+
+    if (fabsf(speed->vx) <= 0.008f)
+        speed->vx = 0.0f;
+    if (fabsf(speed->vy) <= 0.008f)
+        speed->vy = 0.0f;
+}
+
+//底盘输出：算舵向和轮速，堵转保护后发四轮
+void Helm_Output(Speed *body_speed, uint8_t running)
+{
+    helm_calculate(body_speed, &helm_chassis);
+
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        if (Helm_Stall_Check(&helm_motor[i], i))
+            DJI_Stop(&helm_motor[i]);//堵转，立刻 0 电流
+        else
+            DJI_Position(&helm_motor[i], helm_chassis.set_angle[i]);
+    }
+
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        if (running == 0U)
+            vesc_set_rpm(&vesc_motor[i], 0.0f);//锁车/失联直接给0
+        else
+            vesc_set_rpm(&vesc_motor[i], helm_chassis.helm_speed[i] *
+                CosKspeed(helm_chassis.set_angle[i], wrap_angle(helm_motor[i].Feedback_angle)));
+    }
+}

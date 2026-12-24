@@ -22,7 +22,7 @@ void My_Init(void)
     // TIM1：1kHz
     HAL_TIM_Base_Start_IT(&htim1);
 
-    // 多块板同时上电，反馈时刻错开
+    // 减轻can瞬时负载，理论上有用
     HAL_Delay(BOARD_ID * 3U);
 }
 

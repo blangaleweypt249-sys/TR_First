@@ -14,6 +14,25 @@ uint8_t My_CrcSum(uint8_t *data, uint8_t len)//注意此处从0开始计算
     return crc;
 }
 
+//CRC16：初始 0xFFFF，多项式 0xA001
+uint16_t crc16(const uint8_t *data, size_t length)
+{
+    uint16_t crc = 0xFFFFU;
+
+    for (size_t i = 0; i < length; i++)
+    {
+        crc ^= data[i];
+        for (uint8_t j = 0; j < 8U; j++)
+        {
+            if (crc & 0x0001U)
+                crc = (crc >> 1) ^ 0xA001U;
+            else
+                crc >>= 1;
+        }
+    }
+    return crc;
+}
+
 void RadToAngle(float rad, float *angle)
 {
     *angle = rad * 180.0f / PI;

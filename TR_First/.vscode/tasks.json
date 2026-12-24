@@ -2,7 +2,7 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "VS Code: Check C sources",
+            "label": "Keil: Build TR_First (ARMClang v6.18)",
             "type": "process",
             "command": "powershell.exe",
             "args": [
@@ -10,7 +10,11 @@
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
-                "${workspaceFolder}/tools/vscode_check.ps1"
+                "C:\\Users\\17285\\.vscode\\keil-v6-tools\\keil-build.ps1",
+                "-Workspace",
+                "${workspaceFolder}",
+                "-Mode",
+                "build"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -21,14 +25,16 @@
             },
             "presentation": {
                 "reveal": "always",
+                "focus": false,
                 "panel": "shared",
-                "clear": true
+                "clear": true,
+                "revealProblems": "onProblem"
             },
             "problemMatcher": {
-                "owner": "armclang",
+                "owner": "keil-armclang",
                 "fileLocation": "absolute",
                 "pattern": {
-                    "regexp": "^(.*\\.(?:c|h))\\((\\d+)\\):\\s+(error|warning):\\s+(.*)$",
+                    "regexp": "^(.*)\\((\\d+)\\):\\s+(error|warning):\\s+(.*)$",
                     "file": 1,
                     "line": 2,
                     "severity": 3,
@@ -37,23 +43,42 @@
             }
         },
         {
-            "label": "Keil: Build TR_First",
+            "label": "Keil: Rebuild TR_First (ARMClang v6.18)",
             "type": "process",
-            "command": "${config:keil.uv4Path}",
+            "command": "powershell.exe",
             "args": [
-                "-b",
-                "${workspaceFolder}/MDK-ARM/TR_First.uvprojx",
-                "-j0"
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "C:\\Users\\17285\\.vscode\\keil-v6-tools\\keil-build.ps1",
+                "-Workspace",
+                "${workspaceFolder}",
+                "-Mode",
+                "rebuild"
             ],
             "options": {
-                "cwd": "${workspaceFolder}/MDK-ARM"
+                "cwd": "${workspaceFolder}"
             },
+            "group": "build",
             "presentation": {
                 "reveal": "always",
+                "focus": false,
                 "panel": "shared",
-                "clear": true
+                "clear": true,
+                "revealProblems": "onProblem"
             },
-            "problemMatcher": []
+            "problemMatcher": {
+                "owner": "keil-armclang",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*)\\((\\d+)\\):\\s+(error|warning):\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "severity": 3,
+                    "message": 4
+                }
+            }
         }
     ]
 }

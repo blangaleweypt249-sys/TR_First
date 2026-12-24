@@ -29,6 +29,13 @@ typedef enum
     DJI_TIMEOUT = 0x08U     // 命令超时
 } DJI_Status;
 
+// 本地调参,远程控制，如果用远程调试太麻烦
+typedef enum
+{
+    eLocalControl,
+    eRemoteControl
+} DJI_ConSource;
+
 // 命令帧基址：2006 用 0x300，3508 用 0x400
 #if defined(DJI_MODEL) && (DJI_MODEL == DJI_MODEL_3508)
 #define DJI_COMMAND_BASE   0x400U
@@ -74,6 +81,8 @@ typedef struct
     uint16_t stead_flag;        // 到位保持计数，1kHz 一个数
 } DJI_Motor;
 
+
+extern DJI_ConSource Dji_Source;
 extern DJI_Motor dji_motor[DJI_MOTOR_NUM];
 
 void DJI_Init(DJI_Motor *motor, CAN_HandleTypeDef *hcan, uint8_t board_id, uint8_t motor_id);

@@ -2,6 +2,7 @@
 #include "mymain.h"
 #include "init_task.h"
 #include "location_task.h"
+#include "net_task.h"
 #include "W5500.h"
 
 Device_Offline_State_t Device_Offline_State;
@@ -28,7 +29,7 @@ bool Check_State(int *num, int timeout)
     return false;
 }
 
-//灯语：断联红，遥控卡顿黄，DT35 定距蓝，lidar 定位粉，正常紫
+//灯语：断联红，遥控卡顿黄，DT35 定距蓝，lidar 定位粉，正常紫（雷达掉线才闪）
 static void Led_Tick(void)
 {
     static uint8_t led_color = 0xFFU;
@@ -43,7 +44,11 @@ static void Led_Tick(void)
     else if (Locate_Busy() != 0U)   //DT35 定距中
         color = 2U;                 //蓝
     else
+    {
         color = 3U;                 //紫
+        if (lidar.valid == 0U && ((HAL_GetTick() / 250U) & 1U) != 0U)//雷达掉线就闪
+            color = 6U;
+    }
 
     if (color == led_color)
         return;
@@ -58,8 +63,10 @@ static void Led_Tick(void)
         WS2812B_SetAll(&ws2812b, 0U, 0U, 32U);         //蓝
     else if (color == 3U)
         WS2812B_SetAll(&ws2812b, 32U, 0U, 32U);        //紫 = 红 + 蓝
-    else
+    else if (color == 4U)
         WS2812B_SetAll(&ws2812b, 32U, 8U, 16U);        //粉 = 红 + 一点蓝
+    else
+        WS2812B_SetAll(&ws2812b, 0U, 0U, 0U);          //灭
 
     WS2812B_Show(&ws2812b);
 }

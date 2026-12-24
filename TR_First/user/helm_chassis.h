@@ -60,6 +60,8 @@ extern Helm_chassis helm_chassis;
 
 void Helm_Calibration(void);
 void helm_calculate(Speed *body_speed,Helm_chassis *helm_chassises);
+void Helm_SpeedMin(Speed *speed);
+void Helm_Output(Speed *body_speed, uint8_t running);
 void helm_chassis_ready(void);
 float speed_planning(float target,float *last_target,float accel_step,float decel_step);
 float CosKspeed(float set_angle, float actual_angle);
@@ -72,5 +74,4 @@ float Min_Angle_Target(float actual, float target);
 bool Helm_Stall_Check(DJI_Motor *motor, uint8_t i);
 
 #endif
-
 

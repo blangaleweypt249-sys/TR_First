@@ -4,10 +4,6 @@
 #include "climb_task.h"
 #include "location_task.h"
 
-//微调：PA6 进入/退出，8 个键选关节，右摇杆前后走步长
-volatile uint8_t arm_fine;
-volatile int8_t arm_fine_joint = -1;
-
 static void Arm_FineKey(void)
 {
     if (Handle_KeyChange(eKeyUp3)) // PA6 微调开关
@@ -43,38 +39,6 @@ static void Arm_FineKey(void)
         arm_fine_joint = 7;
 }
 
-static void Arm_FineStep(void)
-{
-    Arm *arm;
-    float axis;
-    float step;
-
-    if (arm_fine == 0U || arm_fine_joint < 0 || Handle_Link() == 0U)
-        return;
-
-    arm = (arm_fine_joint < 4) ? &left_arm : &right_arm;
-    axis = handle_data.x2; //前推为正
-
-    if (axis > 200.0f)
-        step = -1.0f; //往前
-    else if (axis < -200.0f)
-        step = 1.0f; //往后
-    else
-        return;
-
-    if (arm_fine_joint < 2) //左臂前俩个关节反向
-        step = -step;
-
-    if ((arm_fine_joint & 3) == 0)
-        step *= 0.1f; //关节1 是度
-    else
-        step *= 0.002f; //关节2~4 是弧度
-
-    arm->target[arm_fine_joint & 3] += step;
-    for (uint8_t i = 0U; i < 4U; i++)
-        arm->interp.ms[i] = 0U;
-}
-
 //遥控：按键 → 姿态/动作
 static void Arm_Key(void)
 {
@@ -88,8 +52,8 @@ static void Arm_Key(void)
         if (Handle_KeyRelease(eKeyLeft2)) // PB10 取地面二层
             Arm_SuckGround2();
 
-        if (Handle_KeyRelease(eKeyLeft7)) // PD8 取天空
-            Arm_SuckSky2();
+        if (Handle_KeyRelease(eKeyLeft7)) // PD8 天空块对准 second
+            Locate_SkyTurn_Second();
 
         if (Handle_KeyRelease(eKeyLeft3)) // PB12 取灵石
             Arm_SuckSpirit();
@@ -100,8 +64,8 @@ static void Arm_Key(void)
         if (Handle_KeyRelease(eKeyLeft5)) // PB14 交接
             Arm_MoveTo(&left_arm, ball_done_pos);
 
-        if (Handle_KeyRelease(eKeyLeft6)) // PB15 退出 DT35 吸附
-            Locate_Exit();
+        if (Handle_KeyRelease(eKeyLeft6)) // PB15 一键取消定位
+            Locate_Cancel();
     }
 
     if (Handle_KeyRelease(eKeyRight6)) // PD2 竖直摆放
@@ -113,18 +77,19 @@ static void Arm_Key(void)
     if (Handle_KeyChange(eKeyUp4)) // 两个吸盘一起切
         Arm_Suction_Toggle();
 
-    if (Handle_KeyChange(eKeyUp5)) // 右臂存块
-        Arm_StoreGround_Toggle();
-
-    if (Handle_KeyChange(eKeyUp6)) // PC2 单侧松开
-        Arm_Suction_One();
+    if (Handle_KeyChange(eKeyUp5)) // PA4 自动放天空块
+        Auto_PutSky();
 
     if (Handle_KeyRelease(eKeyRight8)) // PB6 一键回零
     {
+        uint8_t tick = HAL_GetTick();
+        Arm_SlideHome();
+        if(HAL_GetTick() - tick > 500U)
+        {
         Arm_Home(&left_arm);
         Arm_Home(&right_arm);
-        Arm_SlideHome();
         Climb_LegHome();
+        }
     }
 }
 
@@ -144,7 +109,7 @@ void ArmTask(void *argument)
     {
         Arm_PosTick();   //200ms读取电机位置
         Arm_Key();       //遥控
-        Arm_FineStep();  //微调步进
+        Arm_FineTick();  //微调步进
         Arm_StageTick(); //分段状态机
 
         Arm_Send(&left_arm); //关节 1~4 和滑台一串发完，中间不等待

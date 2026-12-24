@@ -1,8 +1,14 @@
-﻿#include "Up_control.h"
+#include "Up_control.h"
+#include "Handle.h"
+#include "arm_task.h"
 
 /*--------------------------------- 句柄 ---------------------------------*/
 Arm left_arm;
 Arm right_arm;
+
+//微调：PA6 进入/退出，8 个键选关节，右摇杆前后走步长
+volatile uint8_t arm_fine;
+volatile int8_t arm_fine_joint = -1;
 
 static Up_State up_state;
 
@@ -34,26 +40,20 @@ static Arm_Wait action_wait[2];
 static uint8_t sky_step;
 static Arm_Wait sky_wait;
 
-//右臂存大地块：0 空闲 1 等到位 2 存：上吸盘吸后等 1 秒 3 存：放块后等 100ms
-//               4 取：右臂吸后等 1 秒
-static uint8_t ground_step;
-static uint8_t ground_takeout = 1U;//0 存 1 取出，初值 1 让第一次按下变成存
-static Arm_Wait ground_wait;
-
 /*-------------------------------- 姿态表 ---------------------------------*/
 //关节 1~4 目标：关节1 单位度，关节2~4 弧度；第一维 0 左臂 1 右臂
 
 //吸取1层地块(从前面抓)
 const float suck_block_pos[2][4] =
 {
-    {-150.0f, -1.08f, -0.00f, 0.95f},
+    {-150.0f, -1.15f, -0.00f, 1.1f},
     {139.0f, 1.1f, -0.05f, 1.38f},
 };
 
 //吸球位置：只有左臂动
 const float suck_ball_pos[4] =
 {
-    -66.0f, -0.73f, -0.00f, -1.05f,
+    -66.0f, -0.73f, -0.00f, -0.8f,
 };
 
 //取球完毕：只有左臂动
@@ -65,8 +65,8 @@ const float ball_done_pos[4] =
 //取两个天空块(横着吸)
 const float sky_block_pos[2][4] =
 {
-    {-163.0f, -1.0f, 0.0f, 1.2f},
-    {151.0f, 1.05f, -0.009f, 1.57f},
+    {-137.0f, -1.02f, -0.00f, -0.67f},
+    {125.0f, 0.87f, -0.00f, -0.40f},
 };
 
 //竖直放置等待
@@ -79,26 +79,20 @@ const float vertical_pos[2][4] =
 //竖直放置：只有右臂
 const float vertical_put_pos[4] =
 {
-    103.0f, 1.75f, -1.7f, -1.36f,
+    105.0f, 1.76f, -1.7f, -1.36f,
 };
 
 //吸取二层地块 1
 const float layer2_pos[2][4] =
 {
-    {-87.0f, -0.64f, -0.0f, 0.31f},
-    {74.0f, 0.64f, -0.05f, 0.70f},
+    {-87.0f, -0.64f, -0.0f, 0.44f},
+    {74.0f, 0.64f, -0.0f, 0.70f},
 };
 
 //存天空块：只有左臂动
 const float store_sky_pos[4] =
 {
     -4.0f, 1.15f, 0.0f, 2.07f,
-};
-
-//存大地块：只有右臂动
-const float store_ground_pos[4] =
-{
-    94.10f, 3.90f, 0.00f, 0.77f,
 };
 
 /*------------------------------ 单臂基础动作 ------------------------------*/
@@ -133,10 +127,19 @@ void Arm_MoveTo(Arm *arm, const float *pos)
         vert_step = 0U;
 }
 
-//回零
+//回零；取天空块状态先只动 5010，过 0.3s 其他关节再回
 void Arm_Home(Arm *arm)
 {
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    if (up_state == eUpSuckSky2)
+    {
+        home_step[arm->id] = 1U;
+        home_wait[arm->id].tick = HAL_GetTick();
+        zero[1] = arm->joint2.feedback.pos_fed;
+        zero[2] = arm->joint3.feedback.pos_fed;
+        zero[3] = arm->joint4.feedback.pos_fed;
+    }
 
     Arm_MoveTo(arm, zero);
 }
@@ -281,17 +284,14 @@ static void Up_Suction(uint8_t cmd)
     }
 }
 
-//放下之后左臂 50ms、右臂 35ms 关气,左臂不好吐
+//放下之后左臂 40ms、右臂 35ms 关气,左臂不好吐
 void Arm_Suction_Off(void)
 {
-    if (left_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[0] > 45U))
+    if (left_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[0] > 60U))
         Arm_Suction(&left_arm, 0U);
 
-    if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 35U))
+    if (right_arm.suction == 2U && (HAL_GetTick() - suction_off_tick[1] > 60U))
         Arm_Suction(&right_arm, 0U);
-
-    if (up_suction == 2U && (HAL_GetTick() - up_suction_tick > 50U))//上吸盘放气 50ms 关阀
-        Up_Suction(0U);
 }
 
 /*------------------------------ 分段状态机 -------------------------------*/
@@ -348,6 +348,19 @@ static void Arm_HomeStage(void)
     {
         if (home_step[i] == 0U || home_step[i] == 3U) //没在回零 / 已经回完
             continue;
+
+        if (home_step[i] == 1U && up_state == eUpSuckSky2)//取天空块：5010 先走 0.3s，其他关节再走
+        {
+            if (HAL_GetTick() - home_wait[i].tick < 300U)
+                continue;
+
+            arm_list[i]->target[1] = 0.0f;
+            arm_list[i]->target[2] = 0.0f;
+            arm_list[i]->target[3] = 0.0f;
+            home_step[i] = 2U;
+            Arm_WaitBegin(arm_list[i], &home_wait[i]);
+            continue;
+        }
 
         if (Arm_AllStill(arm_list[i], &home_wait[i]) == 0U)
             continue;
@@ -464,80 +477,6 @@ static void Arm_StoreSkyStage(void)
     up_state = eUpIdle;
 }
 
-//存大地块：大臂、小臂按 1.5 秒插值过去，腕部直接到位
-static void Arm_GroundTo(const float *pos)
-{
-    Arm_MoveTo(&right_arm, pos);
-
-    right_arm.interp.ms[0] = 1500U;
-    right_arm.interp.ms[1] = 1500U;
-}
-
-//存大地块回零：大臂、小臂也是 1.5 秒
-static void Arm_GroundHome(void)
-{
-    float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-
-    Arm_GroundTo(zero);
-}
-
-//存/取大地块：上吸盘和右臂接力，块先在上吸盘上再交接
-static void Arm_GroundStage(void)
-{
-    if (ground_step == 0U)
-        return;
-
-    if (ground_step == 1U)//等右臂到存块位
-    {
-        if (Arm_AllStill(&right_arm, &ground_wait) == 0U)
-            return;
-
-        if (ground_takeout == 0U)//存：上吸盘先吸住
-        {
-            Up_Suction(1U);
-            ground_wait.tick = HAL_GetTick();
-            ground_step = 2U;
-        }
-        else//取：右臂先吸住
-        {
-            Arm_Suction(&right_arm, 1U);
-            ground_wait.tick = HAL_GetTick();
-            ground_step = 4U;
-        }
-        return;
-    }
-
-    if (ground_step == 2U)//存：1 秒后右臂放块
-    {
-        if (HAL_GetTick() - ground_wait.tick < 1000U)
-            return;
-
-        Arm_Suction(&right_arm, 2U);
-        ground_wait.tick = HAL_GetTick();
-        ground_step = 3U;
-        return;
-    }
-
-    if (ground_step == 3U)//存：100ms 后回零，块留在上吸盘
-    {
-        if (HAL_GetTick() - ground_wait.tick < 100U)
-            return;
-
-        Arm_GroundHome();
-        Arm_Suction(&right_arm, 1U);
-        ground_step = 0U;
-        up_state = eUpIdle;
-        return;
-    }
-
-    if (HAL_GetTick() - ground_wait.tick < 1000U)//取：1 秒后放开上吸盘，回零
-        return;
-
-    Up_Suction(2U);
-    Arm_GroundHome();
-    ground_step = 0U;
-    up_state = eUpIdle;
-}
 //状态机每拍走一次：看 up_state 决定跑哪一路
 void Arm_StageTick(void)
 {
@@ -551,8 +490,6 @@ void Arm_StageTick(void)
     }
     else if (up_state == eUpStoreSky)
         Arm_StoreSkyStage();
-    else if (up_state == eUpGroundStore)
-        Arm_GroundStage();
 }
 
 /*------------------------------ 按键动作入口 ------------------------------*/
@@ -600,10 +537,10 @@ void Arm_SuckSpirit(void)
     Arm_Suction(&right_arm, 1U);
 }
 
-//回零：取块做到一半时先等大臂稳住再放末端
+//回零：取地面块先等大臂稳住再放末端，其他直接回零
 void Arm_HomeAll(void)
 {
-    if (up_state == eUpGround1 || up_state == eUpSuckSky2)
+    if (up_state == eUpGround1)
     {
         for (uint8_t i = 0U; i < 2U; i++)
         {
@@ -625,10 +562,9 @@ void Arm_HomeAll(void)
         Arm_Home(&right_arm);
     }
 
-    if (up_state == eUpStoreSky || up_state == eUpGroundStore)//存块状态回零：停分段、退状态，上吸盘不动
+    if (up_state == eUpStoreSky)//存块状态回零：停分段、退状态，上吸盘不动
     {
         sky_step = 0U;
-        ground_step = 0U;
         up_state = eUpIdle;
     }
 }
@@ -650,17 +586,6 @@ void Arm_ExitStoreSky(void)
     Arm_WaitBegin(&left_arm, &sky_wait);
     Arm_MoveTo(&left_arm, store_sky_pos);
     Arm_Suction(&left_arm, 1U);
-}
-
-//存大地块/取出：奇数次存、偶数次取出，只动右臂
-void Arm_StoreGround_Toggle(void)
-{
-    ground_takeout = (ground_takeout == 0U) ? 1U : 0U;
-
-    up_state = eUpGroundStore;
-    ground_step = 1U;
-    Arm_WaitBegin(&right_arm, &ground_wait);
-    Arm_GroundTo(store_ground_pos);
 }
 
 //竖直摆放：左臂直接到等待位，右臂四个关节一起插值到等待位
@@ -703,7 +628,7 @@ void Arm_Suction_Toggle(void)
     }
 }
 
-//单侧松开：第一次放右臂，第二次放左臂，第三次开始回到整体切换
+//单侧松开：第一次放右臂，第二次放左臂，第三次开始回到整体切换（原 PC2，按键绑定已取消，保留备用）
 static uint8_t one_side; //0 放右臂 1 放左臂 2 已放完
 
 void Arm_Suction_One(void)
@@ -761,7 +686,40 @@ void Arm_SlideHome(void)
 //右臂底座滑台两档切换
 void Arm_SlideToggle(void)
 {
-    right_arm.slide_target = (right_arm.slide_target > 120.0f) ? 0.0f : 240.0f;
+    right_arm.slide_target = (right_arm.slide_target > 120.0f) ? 0.0f : 260.0f;
+}
+
+//微调步进：按选中的关节把右摇杆变成目标角增量
+void Arm_FineTick(void)
+{
+    Arm *arm;
+    float axis;
+    float step;
+
+    if (arm_fine == 0U || arm_fine_joint < 0 || Handle_Link() == 0U)
+        return;
+
+    arm = (arm_fine_joint < 4) ? &left_arm : &right_arm;
+    axis = handle_data.x2; //前推为正
+
+    if (axis > 200.0f)
+        step = -1.0f; //往前
+    else if (axis < -200.0f)
+        step = 1.0f; //往后
+    else
+        return;
+
+    if (arm_fine_joint < 2) //左臂前俩个关节反向
+        step = -step;
+
+    if ((arm_fine_joint & 3) == 0)
+        step *= 0.1f; //关节1 是度
+    else
+        step *= 0.002f; //关节2~4 是弧度
+
+    arm->target[arm_fine_joint & 3] += step;
+    for (uint8_t i = 0U; i < 4U; i++)
+        arm->interp.ms[i] = 0U;
 }
 
 /*-------------------------------- 位置读取 -------------------------------*/

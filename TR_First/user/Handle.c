@@ -30,7 +30,7 @@ uint32_t Handle_Gap(void)
 //松开那一拍触发一次
 uint8_t Handle_KeyRelease(HandleKeyId id)
 {
-    if (!Handle_Link())//链路断了只对齐状态，不报边沿，免得回来补一个假动作
+    if (!Handle_Link())//链路断了只对齐状态
     {
         handle_key[id].state = handle_key[id].key;
         return 0U;

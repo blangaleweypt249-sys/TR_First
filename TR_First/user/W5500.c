@@ -5,20 +5,22 @@
 //BSB 块 + W5500 常用寄存器/命令
 enum
 {
-    W5500_COMMON = 0x00U, W5500_S0 = 0x08U, W5500_RX = 0x18U,
+    W5500_COMMON = 0x00U, W5500_S0 = 0x08U, W5500_TX = 0x10U, W5500_RX = 0x18U,
     W5500_MR = 0x00U, W5500_SUBR = 0x05U, W5500_SHAR = 0x09U, W5500_SIPR = 0x0FU,
     W5500_PHY = 0x2EU, W5500_VERSION = 0x39U,
     W5500_SN_MR = 0x00U, W5500_SN_CR = 0x01U, W5500_SN_IR = 0x02U, W5500_SN_SR = 0x03U,
-    W5500_SN_PORT = 0x04U, W5500_SN_RXBUF = 0x1EU, W5500_SN_TXBUF = 0x1FU,
+    W5500_SN_PORT = 0x04U, W5500_SN_DIPR = 0x0CU, W5500_SN_DPORT = 0x10U,
+    W5500_SN_RXBUF = 0x1EU, W5500_SN_TXBUF = 0x1FU,
+    W5500_SN_TX_FSR = 0x20U, W5500_SN_TX_WR = 0x24U,
     W5500_SN_RX_RSR = 0x26U, W5500_SN_RX_RD = 0x28U,
-    W5500_OPEN = 0x01U, W5500_CLOSE = 0x10U, W5500_RECV = 0x40U,
+    W5500_OPEN = 0x01U, W5500_CLOSE = 0x10U, W5500_SEND = 0x20U, W5500_RECV = 0x40U,
     W5500_UDP_MODE = 0x02U, W5500_UDP_READY = 0x22U
 };
 
 static uint8_t w5500_mac[6] = {0x02U, 0x08U, 0xDCU, 0x12U, 0x34U, 0x56U};
 static uint8_t w5500_ip[4] = {192U, 168U, 7U, 100U};
 static uint8_t w5500_mask[4] = {255U, 255U, 255U, 0U};
-static const uint8_t w5500_peer[4] = {192U, 168U, 7U, 10U};
+static uint8_t w5500_peer[4] = {192U, 168U, 7U, 10U};
 static uint8_t w5500_port[2] = {0x13U, 0x88U};
 
 W5500 w5500;
@@ -27,8 +29,8 @@ uint8_t w5500_buf[8U + 64U];//UDP 头 + 一帧，0x03 是 38 字节
 //一次片选搬 3 字节 SPI 头 + 数据，VDM 控制字 = 块 | 写位
 static void W5500_Transfer(W5500 *w, uint8_t block, uint16_t addr, uint8_t *buf, uint16_t len, uint8_t write)
 {
-    uint8_t tx[3U + 64U];
-    uint8_t rx[3U + 64U];
+    uint8_t tx[3U + W5500_TX_MAX];
+    uint8_t rx[3U + W5500_TX_MAX];
 
     tx[0] = (uint8_t)(addr >> 8);
     tx[1] = (uint8_t)addr;
@@ -182,8 +184,11 @@ uint8_t W5500_Init(W5500 *w, SPI_HandleTypeDef *hspi, GPIO_TypeDef *cs_port, uin
     w->error = 0U;
     w->online = 0U;
     w->valid = 0U;
+    w->peer_port = 0U;
     w->frames = 0U;
     w->drop = 0U;
+    w->tx_frames = 0U;
+    w->tx_drop = 0U;
     w->last_ms = HAL_GetTick();
     w->pose_ms = w->last_ms;
 
@@ -266,6 +271,52 @@ uint8_t W5500_Poll(W5500 *w)
         return !w->error;
     }
 
+    w->peer_port = (uint16_t)(((uint16_t)w5500_buf[4] << 8) | w5500_buf[5]);
     W5500_Frame(w, &w5500_buf[8], len);
     return !w->error;
+}
+
+//UDP 回给电脑：写 socket0 TX 缓冲，更新写指针，再发 SEND
+uint8_t W5500_Send(W5500 *w, const uint8_t *buf, uint16_t len)
+{
+    uint16_t free_size;
+    uint16_t tx_wr;
+    uint8_t wait;
+
+    if (w->peer_port == 0U || len > W5500_TX_MAX)
+        return 0U;
+
+    if (W5500_ReadByte(w, W5500_S0, W5500_SN_SR) != W5500_UDP_READY ||
+        W5500_ReadByte(w, W5500_S0, W5500_SN_CR) != 0U)
+    {
+        w->tx_drop++;
+        return 0U;
+    }
+
+    free_size = W5500_Read16(w, W5500_S0, W5500_SN_TX_FSR);
+    if (free_size < len)
+    {
+        w->tx_drop++;
+        return 0U;
+    }
+
+    tx_wr = W5500_Read16(w, W5500_S0, W5500_SN_TX_WR);
+    W5500_Transfer(w, W5500_TX, tx_wr, (uint8_t *)buf, len, 1U);
+    W5500_Write16(w, W5500_S0, W5500_SN_TX_WR, (uint16_t)(tx_wr + len));
+
+    W5500_Transfer(w, W5500_S0, W5500_SN_DIPR, w5500_peer, 4U, 1U);
+    W5500_Write16(w, W5500_S0, W5500_SN_DPORT, w->peer_port);
+    W5500_WriteByte(w, W5500_S0, W5500_SN_CR, W5500_SEND);
+
+    for (wait = 0U; wait < 50U; wait++)
+    {
+        if (W5500_ReadByte(w, W5500_S0, W5500_SN_CR) == 0U)
+        {
+            w->tx_frames++;
+            return 1U;
+        }
+    }
+
+    w->tx_drop++;
+    return 0U;
 }

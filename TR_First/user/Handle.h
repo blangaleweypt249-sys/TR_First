@@ -16,20 +16,20 @@ typedef enum
     eKeyUp3,            //PA6 微调
     eKeyUp4,            //PA3 右臂存块
     eKeyUp5,            //PA4 两个吸盘
-    eKeyUp6,            //PC2 单侧松开
+    eKeyUp6,            //PC2 提示上位机保存一帧
     eKeyLeft1 = 6,      //PB11 取地面一层
     eKeyLeft2,          //PB10 取地面二层
     eKeyLeft3,          //PB12 取灵石
     eKeyLeft4,          //PB13 机械臂回零
     eKeyLeft5,          //PB14 交接
-    eKeyLeft6,          //PB15 空
+    eKeyLeft6,          //PB15 一键取消定位
     eKeyLeft7,          //PD8 取天空
     eKeyLeft8,          //PD9 后腿 0/14
     eKeyRight1 = 14,    //PE4 取大地
     eKeyRight2,         //PE3 取天空块
     eKeyRight3,         //PE1 取灵石
     eKeyRight4,         //PE0 对准斜坡
-    eKeyRight5,         //PB7 斜坡吸附
+    eKeyRight5,         //PB7 上下斜坡
     eKeyRight6,         //PD2 竖直摆放
     eKeyRight7,         //PB5 滑台
     eKeyRight8,         //PB6 一键回零

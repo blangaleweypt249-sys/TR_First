@@ -635,7 +635,7 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>user</GroupName>
+          <GroupName>Application</GroupName>
           <Files>
             <File>
               <FileName>mymain.c</FileName>
@@ -648,25 +648,15 @@
               <FilePath>..\user\mymain.h</FilePath>
             </File>
             <File>
-              <FileName>DJI.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\user\DJI.c</FilePath>
-            </File>
-            <File>
-              <FileName>DJI.h</FileName>
+              <FileName>board_cfg.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\user\DJI.h</FilePath>
+              <FilePath>..\user\board_cfg.h</FilePath>
             </File>
-            <File>
-              <FileName>pid.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\user\pid.c</FilePath>
-            </File>
-            <File>
-              <FileName>pid.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\user\pid.h</FilePath>
-            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Bsp_h</GroupName>
+          <Files>
             <File>
               <FileName>bsp_can.c</FileName>
               <FileType>1</FileType>
@@ -677,10 +667,35 @@
               <FileType>5</FileType>
               <FilePath>..\user\bsp_can.h</FilePath>
             </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Motor</GroupName>
+          <Files>
             <File>
-              <FileName>board_cfg.h</FileName>
+              <FileName>DJI.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\DJI.c</FilePath>
+            </File>
+            <File>
+              <FileName>DJI.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\user\board_cfg.h</FilePath>
+              <FilePath>..\user\DJI.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Other</GroupName>
+          <Files>
+            <File>
+              <FileName>pid.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\pid.c</FilePath>
+            </File>
+            <File>
+              <FileName>pid.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\user\pid.h</FilePath>
             </File>
           </Files>
         </Group>

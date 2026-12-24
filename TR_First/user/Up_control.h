@@ -53,7 +53,6 @@ typedef enum
     eUpSpirit,          //取灵石
     eUpVertical,        //竖直摆放
     eUpStoreSky,        //左臂存天空块
-    eUpGroundStore,     //右臂存大地块/取出
 }Up_State;
 
 //一个关节的稳定判断：上一拍位置 + 连续稳定计数
@@ -84,7 +83,6 @@ extern const float vertical_put_pos[4];     //竖直放置：只有右臂
 extern const float suck_ball_pos[4];        //吸球：只有左臂动
 extern const float ball_done_pos[4];        //取球完毕：只有左臂动
 extern const float store_sky_pos[4];        //存天空块位：只有左臂动
-extern const float store_ground_pos[4];     //存大地块位：只有右臂动
 
 /*--------------------------------- 接口 ---------------------------------*/
 void Up_Init(void);                         
@@ -92,6 +90,7 @@ void Up_Init(void);
 void Arm_PosTick(void);                     
 void Arm_StageTick(void);                   
 void Arm_Suction_Off(void);                 
+void Arm_FineTick(void);                    
 
 void Arm_Send(Arm *arm);                    
 void Arm_MoveTo(Arm *arm, const float *pos);
@@ -116,6 +115,5 @@ void Arm_SlideHome(void);
 //存块
 void Arm_EnterStoreSky(void);               
 void Arm_ExitStoreSky(void);                
-void Arm_StoreGround_Toggle(void);          
 
 #endif

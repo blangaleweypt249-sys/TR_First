@@ -39,7 +39,7 @@ typedef struct
 
     float Feedback_angle;       // 舵向反馈角 单位：度
     float Feedback_speed;       // 反馈转速 单位：rpm
-    int16_t Feedback_current;   // 反馈电流，电调原始值
+    int16_t Feedback_current;   // 反馈电流，C610 原始值，±10000 对应 ±10A
     uint8_t status;             // 从机状态位
 
     // 舵轮标定用

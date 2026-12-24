@@ -23,7 +23,7 @@ static void Periph_Init(void)
 
     Leg_Init();
 
-    pid_init(&pid_CarAnale, 0.0f, 5.0f, 0.05f, 15.0f, 3.0f, 0.2f, 0.0f);
+    pid_init(&pid_CarAnale, 0.0f, 5.0f, 0.05f, 15.0f, 3.3f, 0.2f, 0.0f);
     //左侧 DT35 定距：pid 输出是 mm/s，函数里再除 1000 变 m/s
     pid_init(&pid_dt35_left, 0.0f, 2.0f, 0.0f, 0.3f, 2500.0f, 0.0f, 1.0f);
     pid_init(&pid_dt35_front, 0.0f, 4.0f, 0.0f, 0.8f, 4000.0f, 0.0f, 1.0f);

@@ -1,71 +1,58 @@
 #ifndef __BOARD_CFG_H__
 #define __BOARD_CFG_H__
 
+// 2026/12/24 大疆小板与舵轮小板混合 TYPE分舵轮和大疆 也就是HELM和DJI   
+//一般舵轮数量都是一个 其它的根据电机数量进行更改即可
 
+// 板型标识，供其他代码判断
 #define BOARD_HELM   0
 #define BOARD_DJI    1
 
-#define HELM_1   1
-#define HELM_2   2
-#define HELM_3   3
-#define HELM_4   4
-#define DJI_1    5
-#define DJI_2    6
+#define HELM_1
 
-#ifndef BOARD_SEL
-#define BOARD_SEL   HELM_4
+#ifdef HELM_1
+#define BOARD_TYPE      BOARD_HELM
+#define BOARD_ID        1U
+#define HELM_OFFSET_DEG 1.12f
+#define HELM_RATIO      57.6f
+#define DJI_MOTOR_NUM   1U
 
-#endif
-// 可选：HELM_1 HELM_2 HELM_3 HELM_4 DJI_1 DJI_2
-// ==================================
+#elif defined(HELM_2)
+#define BOARD_TYPE      BOARD_HELM
+#define BOARD_ID        2U
+#define HELM_OFFSET_DEG 90.14f
+#define HELM_RATIO      57.6f
+#define DJI_MOTOR_NUM   1U
 
-// ---------- 选型表 ----------
-// 零位偏置
-#if   BOARD_SEL == HELM_1
-#define BOARD_TYPE         BOARD_HELM
-#define BOARD_ID           1U
-#define HELM_OFFSET_DEG    1.12f
-#elif BOARD_SEL == HELM_2
-#define BOARD_TYPE         BOARD_HEL
-#define BOARD_ID           2U
-#define HELM_OFFSET_DEG    90.14f
-#elif BOARD_SEL == HELM_3
-#define BOARD_TYPE         BOARD_HELM
-#define BOARD_ID           3U
-#define HELM_OFFSET_DEG    0.13f
-#elif BOARD_SEL == HELM_4
-#define BOARD_TYPE         BOARD_HELM
-#define BOARD_ID           4U
-#define HELM_OFFSET_DEG    -90.25f
-#elif BOARD_SEL == DJI_1
-#define BOARD_TYPE         BOARD_DJI
-#define BOARD_ID           5U
-#define DJI_MODEL          DJI_MODEL_3508    // DJI_MODEL_2006 / DJI_MODEL_3508
-#define DJI_RATIO          19.2032f              // 减速比
-#elif BOARD_SEL == DJI_2
-#define BOARD_TYPE         BOARD_DJI
-#define BOARD_ID           6U
-#define DJI_MODEL          DJI_MODEL_2006
-#define DJI_RATIO          36.0f
-#else
-#error "BOARD_SEL 没选或拼错了，只能是 HELM_1~4 或 DJI_1~2"
-#endif
+#elif defined(HELM_3)
+#define BOARD_TYPE      BOARD_HELM
+#define BOARD_ID        3U
+#define HELM_OFFSET_DEG 0.13f
+#define HELM_RATIO      57.6f
+#define DJI_MOTOR_NUM   1U
 
-// 舵轮减速比，四块板一样
-#if BOARD_TYPE == BOARD_HELM
-#define HELM_RATIO         57.6f
-#endif
+#elif defined(HELM_4)
+#define BOARD_TYPE      BOARD_HELM
+#define BOARD_ID        4U
+#define HELM_OFFSET_DEG -90.25f
+#define HELM_RATIO      57.6f
+#define DJI_MOTOR_NUM   1U
 
-// 电机数量根据板子类型来定
-#if BOARD_TYPE == BOARD_DJI
-#define DJI_MOTOR_NUM      3U
-#else
-#define DJI_MOTOR_NUM      1U
+#elif defined(DJI_1)
+#define BOARD_TYPE      BOARD_DJI
+#define BOARD_ID        5U
+#define DJI_MODEL       DJI_MODEL_3508
+#define DJI_RATIO       19.2032f
+#define DJI_MOTOR_NUM   3U
+
+#elif defined(DJI_2)
+#define BOARD_TYPE      BOARD_DJI
+#define BOARD_ID        6U
+#define DJI_MODEL       DJI_MODEL_2006
+#define DJI_RATIO       36.0f
+#define DJI_MOTOR_NUM   3U
 #endif
 
 #endif
-
-
-
 
 

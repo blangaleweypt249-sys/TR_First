@@ -2,6 +2,7 @@
 #define __WPLIB_H__
 
 #include "stdint.h"
+#include <stddef.h>
 #define PI 3.14159265358979323846f
 
 typedef union
@@ -47,6 +48,7 @@ typedef union
 } u16_i16;
 
 uint8_t My_CrcSum(uint8_t *data, uint8_t len);
+uint16_t crc16(const uint8_t *data, size_t length);
 void RadToAngle(float rad, float *angle);
 void AngleToRad(float angle, float *rad);
 float smooth(float input, float *last, float k);

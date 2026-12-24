@@ -6,6 +6,7 @@
 static int16_t DJI_Limit_Current(DJI_Motor *motor, float current);
 static float DJI_Limit_Speed(DJI_Motor *motor, float speed);
 
+DJI_ConSource Dji_Source;
 // 4 个槽的电流，发 0x200 时一帧全带走
 int16_t dji_current[4];
 
@@ -17,14 +18,16 @@ void DJI_Init(DJI_Motor *motor, CAN_HandleTypeDef *hcan, uint8_t board_id, uint8
     motor->board_id = board_id;
     motor->motor_id = motor_id;
     motor->mode = DJI_STOP;
+    
+    Dji_Source = eRemoteControl;
 
 #if BOARD_TYPE == BOARD_HELM
-    motor->ratio = HELM_RATIO;   
+    motor->ratio = HELM_RATIO;
     motor->zero_offset = HELM_OFFSET_DEG;
-    motor->speed_max = 500.0f;
+    motor->speed_max = 300.0f;
     motor->current_max = 10000.0f;
-    pid_init(&motor->speed_pid, 0.0f, 12.0f, 0.15f, 5.0f, 10000.0f, 300.0f, 0.5f);
-    pid_init(&motor->position_pid, 0.0f, 25.0f, 0.50f, 190.0f, 390.0f, 100.0f, 0.2f);
+    pid_init(&motor->speed_pid, 0.0f, 12.0f, 0.10f, 5.0f, 10000.0f, 300.0f, 0.5f);
+    pid_init(&motor->position_pid, 0.0f, 20.0f, 0.5f, 300.0f, 390.0f, 100.0f, 0.2f);
 #else
     motor->ratio = DJI_RATIO;
 #if DJI_MODEL == DJI_MODEL_3508
@@ -155,12 +158,15 @@ void DJI_Control(DJI_Motor *motor)
         return;
     }
 
-    //超时时间，1s 没收到命令就停
-    if ((HAL_GetTick() - motor->last_command_tick) > 1000U)
+    // 超时时间，1s 没收到命令就停
+    if (Dji_Source == eRemoteControl)
     {
-        motor->status |= DJI_TIMEOUT;
-        DJI_Stop(motor);
-        return;
+        if ((HAL_GetTick() - motor->last_command_tick) > 1000U)
+        {
+            motor->status |= DJI_TIMEOUT;
+            DJI_Stop(motor);
+            return;
+        }
     }
 
     if (motor->online == 0U || motor->mode == DJI_STOP)

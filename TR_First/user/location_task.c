@@ -1,4 +1,4 @@
-#include "location_task.h"
+﻿#include "location_task.h"
 #include "mymain.h"
 #include "init_task.h"
 #include "Up_control.h"
@@ -31,130 +31,141 @@ static const Path_Point path_points_first[] =
     {2.80f, -0.75f, 3.14f},//1
     {2.76f, -0.75f, 3.17f},//2
     {2.72f, -0.75f, 3.20f},//3
-    {2.68f, -0.75f, 3.23f},//4
-    {2.64f, -0.76f, 3.26f},//5
-    {2.60f, -0.76f, 3.29f},//6
-    {2.56f, -0.77f, 3.32f},//7
-    {2.52f, -0.78f, 3.35f},//8
-    {2.48f, -0.79f, 3.38f},//9
-    {2.44f, -0.80f, 3.41f},//10
-    {2.41f, -0.81f, 3.44f},//11
-    {2.37f, -0.82f, 3.47f},//12
-    {2.33f, -0.83f, 3.50f},//13
-    {2.29f, -0.85f, 3.53f},//14
-    {2.26f, -0.86f, 3.56f},//15
-    {2.22f, -0.88f, 3.59f},//16
-    {2.18f, -0.90f, 3.62f},//17
-    {2.15f, -0.92f, 3.65f},//18
-    {2.11f, -0.94f, 3.68f},//19
-    {2.08f, -0.96f, 3.70f},//20
-    {2.05f, -0.98f, 3.73f},//21
-    {2.01f, -1.00f, 3.76f},//22
-    {1.98f, -1.03f, 3.79f},//23
-    {1.95f, -1.05f, 3.82f},//24
-    {1.92f, -1.08f, 3.85f},//25
-    {1.89f, -1.10f, 3.88f},//26
-    {1.86f, -1.13f, 3.91f},//27
-    {1.83f, -1.16f, 3.94f},//28
-    {1.80f, -1.19f, 3.97f},//29
-    {1.78f, -1.22f, 4.00f},//30
-    {1.75f, -1.25f, 4.03f},//31
-    {1.73f, -1.28f, 4.06f},//32
-    {1.70f, -1.31f, 4.09f},//33
-    {1.68f, -1.34f, 4.12f},//34
-    {1.66f, -1.38f, 4.15f},//35
-    {1.64f, -1.41f, 4.18f},//36
-    {1.62f, -1.45f, 4.21f},//37
-    {1.60f, -1.48f, 4.24f},//38
-    {1.58f, -1.52f, 4.27f},//39
-    {1.56f, -1.55f, 4.30f},//40
-    {1.55f, -1.59f, 4.33f},//41
-    {1.53f, -1.63f, 4.36f},//42
-    {1.52f, -1.67f, 4.39f},//43
-    {1.51f, -1.70f, 4.42f},//44
-    {1.50f, -1.74f, 4.45f},//45
-    {1.49f, -1.78f, 4.48f},//46
-    {1.48f, -1.82f, 4.50f},//47
-    {1.47f, -1.86f, 4.53f},//48
-    {1.46f, -1.90f, 4.56f},//49
-    {1.46f, -1.94f, 4.59f},//50
-    {1.46f, -1.98f, 4.62f},//51
-    {1.45f, -2.02f, 4.65f},//52
-    {1.45f, -2.06f, 4.68f},//53
-    {1.45f, -2.10f, 4.7124f},//54
+    {2.69f, -0.76f, 3.23f},//4
+    {2.65f, -0.76f, 3.26f},//5
+    {2.61f, -0.77f, 3.29f},//6
+    {2.57f, -0.77f, 3.32f},//7
+    {2.53f, -0.78f, 3.35f},//8
+    {2.49f, -0.79f, 3.37f},//9
+    {2.45f, -0.80f, 3.40f},//10
+    {2.41f, -0.81f, 3.43f},//11
+    {2.37f, -0.82f, 3.46f},//12
+    {2.34f, -0.83f, 3.49f},//13
+    {2.30f, -0.85f, 3.52f},//14
+    {2.26f, -0.86f, 3.55f},//15
+    {2.23f, -0.88f, 3.58f},//16
+    {2.19f, -0.90f, 3.61f},//17
+    {2.16f, -0.91f, 3.64f},//18
+    {2.12f, -0.93f, 3.67f},//19
+    {2.09f, -0.95f, 3.69f},//20
+    {2.05f, -0.98f, 3.72f},//21
+    {2.02f, -1.00f, 3.75f},//22
+    {1.99f, -1.02f, 3.78f},//23
+    {1.96f, -1.05f, 3.81f},//24
+    {1.93f, -1.07f, 3.84f},//25
+    {1.90f, -1.10f, 3.87f},//26
+    {1.87f, -1.12f, 3.90f},//27
+    {1.84f, -1.15f, 3.93f},//28
+    {1.81f, -1.18f, 3.96f},//29
+    {1.78f, -1.21f, 3.99f},//30
+    {1.76f, -1.24f, 4.01f},//31
+    {1.73f, -1.27f, 4.04f},//32
+    {1.71f, -1.30f, 4.07f},//33
+    {1.68f, -1.33f, 4.10f},//34
+    {1.66f, -1.37f, 4.13f},//35
+    {1.64f, -1.40f, 4.16f},//36
+    {1.62f, -1.43f, 4.19f},//37
+    {1.60f, -1.47f, 4.22f},//38
+    {1.58f, -1.50f, 4.25f},//39
+    {1.57f, -1.54f, 4.28f},//40
+    {1.55f, -1.58f, 4.31f},//41
+    {1.53f, -1.61f, 4.33f},//42
+    {1.52f, -1.65f, 4.36f},//43
+    {1.51f, -1.69f, 4.39f},//44
+    {1.49f, -1.73f, 4.42f},//45
+    {1.48f, -1.76f, 4.45f},//46
+    {1.47f, -1.80f, 4.48f},//47
+    {1.47f, -1.84f, 4.51f},//48
+    {1.46f, -1.88f, 4.54f},//49
+    {1.45f, -1.92f, 4.57f},//50
+    {1.45f, -1.96f, 4.60f},//51
+    {1.44f, -2.00f, 4.63f},//52
+    {1.44f, -2.04f, 4.65f},//53
+    {1.44f, -2.08f, 4.68f},//54
+    {1.44f, -2.12f, 4.7124f},//55
 };
 
 //天空块对准 second 路径点
 static const Path_Point path_points_second[] =
 {
     {2.80f, -0.75f, 3.14f},//1
-    {2.76f, -0.75f, 3.17f},//2
-    {2.72f, -0.75f, 3.20f},//3
-    {2.68f, -0.76f, 3.23f},//4
-    {2.64f, -0.76f, 3.26f},//5
-    {2.60f, -0.76f, 3.29f},//6
-    {2.56f, -0.77f, 3.32f},//7
-    {2.52f, -0.78f, 3.35f},//8
-    {2.48f, -0.78f, 3.38f},//9
-    {2.45f, -0.80f, 3.41f},//10
-    {2.41f, -0.81f, 3.44f},//11
-    {2.37f, -0.82f, 3.47f},//12
-    {2.33f, -0.83f, 3.50f},//13
-    {2.29f, -0.85f, 3.53f},//14
-    {2.26f, -0.86f, 3.56f},//15
-    {2.22f, -0.88f, 3.59f},//16
-    {2.19f, -0.90f, 3.62f},//17
-    {2.15f, -0.92f, 3.65f},//18
-    {2.12f, -0.94f, 3.68f},//19
-    {2.08f, -0.96f, 3.70f},//20
-    {2.05f, -0.98f, 3.73f},//21
-    {2.01f, -1.00f, 3.76f},//22
-    {1.98f, -1.03f, 3.79f},//23
-    {1.95f, -1.05f, 3.82f},//24
-    {1.92f, -1.08f, 3.85f},//25
-    {1.89f, -1.10f, 3.88f},//26
-    {1.86f, -1.13f, 3.91f},//27
-    {1.83f, -1.16f, 3.94f},//28
-    {1.81f, -1.19f, 3.97f},//29
-    {1.78f, -1.22f, 4.00f},//30
-    {1.75f, -1.25f, 4.03f},//31
-    {1.73f, -1.28f, 4.06f},//32
-    {1.71f, -1.31f, 4.09f},//33
-    {1.68f, -1.34f, 4.12f},//34
-    {1.66f, -1.38f, 4.15f},//35
-    {1.64f, -1.41f, 4.18f},//36
-    {1.62f, -1.45f, 4.21f},//37
-    {1.60f, -1.48f, 4.24f},//38
-    {1.58f, -1.52f, 4.27f},//39
-    {1.57f, -1.55f, 4.30f},//40
-    {1.55f, -1.59f, 4.33f},//41
-    {1.54f, -1.63f, 4.36f},//42
-    {1.52f, -1.67f, 4.39f},//43
-    {1.51f, -1.70f, 4.42f},//44
-    {1.50f, -1.74f, 4.45f},//45
-    {1.49f, -1.78f, 4.48f},//46
-    {1.48f, -1.82f, 4.50f},//47
-    {1.47f, -1.86f, 4.53f},//48
-    {1.47f, -1.90f, 4.56f},//49
-    {1.46f, -1.94f, 4.59f},//50
-    {1.46f, -1.98f, 4.62f},//51
-    {1.45f, -2.02f, 4.65f},//52
-    {1.45f, -2.06f, 4.68f},//53
-    {1.45f, -2.10f, 4.71f},//54
+    {2.77f, -0.75f, 3.17f},//2
+    {2.73f, -0.75f, 3.19f},//3
+    {2.69f, -0.76f, 3.22f},//4
+    {2.65f, -0.76f, 3.24f},//5
+    {2.61f, -0.76f, 3.27f},//6
+    {2.57f, -0.77f, 3.29f},//7
+    {2.53f, -0.78f, 3.32f},//8
+    {2.49f, -0.78f, 3.34f},//9
+    {2.45f, -0.79f, 3.37f},//10
+    {2.41f, -0.80f, 3.39f},//11
+    {2.38f, -0.81f, 3.42f},//12
+    {2.34f, -0.82f, 3.44f},//13
+    {2.30f, -0.83f, 3.47f},//14
+    {2.26f, -0.85f, 3.49f},//15
+    {2.23f, -0.86f, 3.52f},//16
+    {2.19f, -0.88f, 3.54f},//17
+    {2.15f, -0.89f, 3.57f},//18
+    {2.12f, -0.91f, 3.59f},//19
+    {2.08f, -0.93f, 3.62f},//20
+    {2.05f, -0.94f, 3.64f},//21
+    {2.01f, -0.96f, 3.67f},//22
+    {1.98f, -0.98f, 3.69f},//23
+    {1.95f, -1.00f, 3.72f},//24
+    {1.91f, -1.03f, 3.74f},//25
+    {1.88f, -1.05f, 3.76f},//26
+    {1.85f, -1.07f, 3.79f},//27
+    {1.82f, -1.10f, 3.81f},//28
+    {1.79f, -1.12f, 3.84f},//29
+    {1.76f, -1.15f, 3.86f},//30
+    {1.73f, -1.17f, 3.89f},//31
+    {1.70f, -1.20f, 3.91f},//32
+    {1.67f, -1.23f, 3.94f},//33
+    {1.65f, -1.26f, 3.96f},//34
+    {1.62f, -1.29f, 3.99f},//35
+    {1.59f, -1.32f, 4.01f},//36
+    {1.57f, -1.35f, 4.04f},//37
+    {1.55f, -1.38f, 4.06f},//38
+    {1.52f, -1.41f, 4.09f},//39
+    {1.50f, -1.44f, 4.11f},//40
+    {1.48f, -1.47f, 4.14f},//41
+    {1.46f, -1.51f, 4.16f},//42
+    {1.44f, -1.54f, 4.19f},//43
+    {1.42f, -1.58f, 4.21f},//44
+    {1.40f, -1.61f, 4.24f},//45
+    {1.38f, -1.65f, 4.26f},//46
+    {1.36f, -1.68f, 4.29f},//47
+    {1.35f, -1.72f, 4.31f},//48
+    {1.33f, -1.75f, 4.34f},//49
+    {1.32f, -1.79f, 4.36f},//50
+    {1.31f, -1.83f, 4.39f},//51
+    {1.30f, -1.87f, 4.41f},//52
+    {1.28f, -1.90f, 4.44f},//53
+    {1.27f, -1.94f, 4.46f},//54
+    {1.26f, -1.98f, 4.49f},//55
+    {1.26f, -2.02f, 4.51f},//56
+    {1.25f, -2.06f, 4.54f},//57
+    {1.24f, -2.10f, 4.56f},//58
+    {1.24f, -2.14f, 4.59f},//59
+    {1.23f, -2.17f, 4.61f},//60
+    {1.23f, -2.21f, 4.64f},//61
+    {1.23f, -2.25f, 4.66f},//62
+    {1.23f, -2.29f, 4.69f},//63
+    {1.22f, -2.33f, 4.7124f},//64
 };
 
 //天空块对准 first 点位
 static const float skyturn_pos_first[2][2] =
 {
     {8.67f, -0.76f},//第一点
-    {1.45f, -4.474f},//第二点
+    {1.437f, -4.462f},//第二点
 };
 
 //天空块对准 second 点位：第一点一样，第二点不同
 static const float skyturn_pos_second[2][2] =
 {
     {8.67f, -0.76f},//第一点
-    {1.25f, -4.652f},//第二点
+    {1.224f, -4.69f},//第二点
 };
 
 static SkyTurn skyturn_first =
@@ -256,8 +267,10 @@ static uint8_t Locate_Enter(Locate_Mode mode)
             locate_left_dis = 774.0f;
             break;
 
-        case eLocateSpirit://灵石：只锁左向
-            locate_source = eLocateByDt35;
+        case eLocateSpirit://灵石：优先雷达锁 x/y，雷达掉线才用左 DT35
+            locate_source = eLocateByLidar;
+            locate_x = 9.303f;
+            locate_y = -5.051f;
             locate_left_dis = 1460.0f;
             break;
 
@@ -281,8 +294,8 @@ static uint8_t Locate_Enter(Locate_Mode mode)
             break;
     }
 
-    //取大地、对准斜坡：雷达没数据就用 DT35 顶
-    if ((mode == eLocateGround || mode == eLocateSlopeAlign) && !Locate_Lidar_Ready())
+    //取大地、对准斜坡、取灵石：雷达没数据就用 DT35 顶
+    if ((mode == eLocateGround || mode == eLocateSlopeAlign || mode == eLocateSpirit) && !Locate_Lidar_Ready())
         locate_source = eLocateByDt35;
 
     //没数据就不进，别拿旧值跑
@@ -300,13 +313,15 @@ static uint8_t Locate_Enter(Locate_Mode mode)
     locate_still = 0U;
 
     if (mode == eLocateSky || mode == eLocateSpirit)
-    {
-        locate_suc_flag = 0U;//先把车转到 -90°，等 yaw 稳住
         car_angle.target_angle = -PI / 2.0f;
+
+    if (mode == eLocateSky)
+    {
+        locate_suc_flag = 0U;//天空块先把车转到 -90°，等 yaw 稳住
     }
     else
     {
-        locate_suc_flag = 1U;//其余进来直接锁距
+        locate_suc_flag = 1U;//灵石不等 yaw 稳定，其余进来直接锁距
         if (mode == eLocateSlopeAlign)
             car_angle.target_angle = car_angle.actual_angle;//对坡不改朝向，雷达分支里再往 +180° 转
     }
@@ -374,10 +389,7 @@ void Locate_Key(void)
 
     //PE1 灵石
     if (Handle_KeyRelease(eKeyRight3))
-    {
-        if (Locate_Enter(eLocateSpirit))
-            Arm_SuckSpirit();
-    }
+        Locate_Enter(eLocateSpirit);
 
     //PE4 取大地
     if (Handle_KeyRelease(eKeyRight1))
@@ -514,7 +526,9 @@ static void SkyTurn_Start(SkyTurn *sky, const Path_Point *path, uint16_t count,
         sky->path_index = count - 1U;
         sky->path_target = count - 1U;
         sky->step = eSkyTurnBackPath;
-        Arm_HomeAll();//倒跑先回机械臂零点
+        sky->back_start_x = lidar.x;
+        sky->back_start_y = lidar.y;
+        sky->home_done = 0U;
     }
     else if (sky->seg == 0U)//第一点之前或去第一点路上
     {
@@ -595,6 +609,32 @@ static void Locate_Run_Lidar(Speed *body_speed)
 
     s = hypotf(locate_x - lidar.x, locate_y - lidar.y);//离目标还有多远，m
 
+    if (locate_mode == eLocateSpirit && s <= 0.005f)//灵石到位：退出定位，取灵石
+    {
+        car_angle.target_angle = -PI / 2.0f;//到位后朝向保持 -90°
+        Locate_Exit();
+        Arm_SuckSpirit();
+        world_speed.vx = 0.0f;
+        world_speed.vy = 0.0f;
+        world_speed.vw = 0.0f;
+        body_speed->vx = 0.0f;
+        body_speed->vy = 0.0f;
+        body_speed->vw = 0.0f;
+        return;
+    }
+
+    if (locate_mode == eLocateGround && s <= 0.005f)//取大地到位：退出定位
+    {
+        Locate_Exit();
+        world_speed.vx = 0.0f;
+        world_speed.vy = 0.0f;
+        world_speed.vw = 0.0f;
+        body_speed->vx = 0.0f;
+        body_speed->vy = 0.0f;
+        body_speed->vw = 0.0f;
+        return;
+    }
+
     if (locate_mode == eLocateSlopeAlign && s < 0.10f)//差不多到了直接退
     {
         car_angle.target_angle = PI;//到位直接给 180°
@@ -627,6 +667,15 @@ static void Locate_Run_Lidar(Speed *body_speed)
             allow = 0.4f;
         else
             allow = 0.2f;
+    }
+    else if (locate_mode == eLocateSpirit)//灵石：最高 2.5m/s，近了降速
+    {
+        if (s > 1.0f)
+            allow = 2.5f;
+        else if (s > 0.3f)
+            allow = 1.0f;
+        else
+            allow = 0.30f;
     }
     else if (s > 1.0f)//斜坡对准
         allow = 2.5f;
@@ -760,10 +809,21 @@ static void Locate_Run_Dt35(Speed *body_speed)
 
     if (locate_mode == eLocateGround)//取大地：前向 + 左向
     {
+        float left_s;
+
         if (dt35_front.actual_dt35_distance < 20.0f || dt35_left.actual_dt35_distance < 20.0f)//没数据
             return;
 
         s = fabsf(dt35_front.actual_dt35_distance - locate_front_dis) / 1000.0f;
+        left_s = fabsf(dt35_left.actual_dt35_distance - locate_left_dis) / 1000.0f;
+        if (s <= 0.005f && left_s <= 0.005f)//前后、左右都在 0.005m 内：到位退出
+        {
+            Locate_Exit();
+            body_speed->vx = 0.0f;
+            body_speed->vy = 0.0f;
+            body_speed->vw = 0.0f;
+            return;
+        }
 
         //快到了（<0.3m）位置环增益再收 40%
         body_speed->vx = -calc_pid(&pid_dt35_front, dt35_front.actual_dt35_distance, locate_front_dis) * ((s < 0.3f) ? 0.6f : 1.0f) / 1000.0f;
@@ -988,6 +1048,13 @@ static void Locate_Run_SkyTurn_Back(SkyTurn *sky, const Path_Point *path, uint16
         return;
     }
 
+    if (sky->home_done == 0U &&
+        hypotf(lidar.x - sky->back_start_x, lidar.y - sky->back_start_y) >= 0.1f)//倒跑跑够约 0.1m 再让机械臂回零
+    {
+        Arm_HomeAll();
+        sky->home_done = 1U;
+    }
+
     switch (sky->step)
     {
         case eSkyTurnBackPath://原路径倒着跑
@@ -1187,6 +1254,26 @@ void Locate_Run(Speed *body_speed)
     {
         Locate_Exit();
         return;
+    }
+
+    if (locate_mode == eLocateSpirit)//灵石：雷达在线用雷达，掉线切左 DT35
+    {
+        Locate_Source source = Locate_Lidar_Ready() ? eLocateByLidar : eLocateByDt35;
+        float yaw_err = wrap_pi(-PI / 2.0f - car_angle.actual_angle);
+
+        if (source != locate_source)
+        {
+            locate_source = source;
+            pid_reset(&pid_lidar_x);
+            pid_reset(&pid_lidar_y);
+            pid_reset(&pid_dt35_left);
+        }
+
+        //朝 -90° 转，目标超前量比斜坡对准的 0.625 小，转得稍慢一点
+        if (fabsf(yaw_err) > 0.5f)
+            car_angle.target_angle = wrap_pi(car_angle.actual_angle + ((yaw_err > 0.0f) ? 0.5f : -0.5f));
+        else
+            car_angle.target_angle = -PI / 2.0f;
     }
 
     if (locate_mode == eLocateSkyTurnFirst)//天空块对准first

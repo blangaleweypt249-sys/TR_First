@@ -40,6 +40,8 @@ static Arm_Wait action_wait[2];
 static uint8_t sky_step;
 static Arm_Wait sky_wait;
 
+static void Arm_WaitBegin(Arm *arm, Arm_Wait *wait);
+
 /*-------------------------------- 姿态表 ---------------------------------*/
 //关节 1~4 目标：关节1 单位度，关节2~4 弧度；第一维 0 左臂 1 右臂
 
@@ -65,8 +67,8 @@ const float ball_done_pos[4] =
 //取两个天空块(横着吸)
 const float sky_block_pos[2][4] =
 {
-    {-137.0f, -1.02f, -0.00f, -0.67f},
-    {125.0f, 0.87f, -0.00f, -0.40f},
+    {-137.00f, -0.98f, -0.01f, -0.67f},
+    {128.20f, 1.07f, -0.01f, -0.45f},
 };
 
 //竖直放置等待
@@ -127,12 +129,18 @@ void Arm_MoveTo(Arm *arm, const float *pos)
         vert_step = 0U;
 }
 
-//回零；取天空块状态先只动 5010，过 0.3s 其他关节再回
+//回零；取天空块先只动 5010，取灵石左臂关节 2 最后动
 void Arm_Home(Arm *arm)
 {
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    if (up_state == eUpSuckSky2)
+    if (up_state == eUpSpirit && arm == &left_arm)
+    {
+        home_step[0] = 1U;
+        home_wait[0].tick = HAL_GetTick();
+        zero[1] = left_arm.joint2.feedback.pos_fed;//关节2先保持，最后回零
+    }
+    else if (up_state == eUpSuckSky2)
     {
         home_step[arm->id] = 1U;
         home_wait[arm->id].tick = HAL_GetTick();
@@ -344,6 +352,31 @@ static uint8_t Arm_AllStill(Arm *arm, Arm_Wait *wait)
 //回零：大臂 1、2 先回 0，稳住再让末端 3、4 回 0
 static void Arm_HomeStage(void)
 {
+    if (up_state == eUpSpirit)//取灵石：17rpm=102°/s，10°约 0.1s，延时后 RS00 再回零
+    {
+        if (home_step[0] == 1U)
+        {
+            if (HAL_GetTick() - home_wait[0].tick < 100U)
+                return;
+
+            left_arm.target[1] = 0.0f;//RS00 开始回零
+            Arm_WaitBegin(&left_arm, &home_wait[0]);
+            home_step[0] = 2U;
+            return;
+        }
+
+        if (home_step[0] == 2U)
+        {
+            if (Arm_AllStill(&left_arm, &home_wait[0]) == 0U)
+                return;
+
+            home_step[0] = 0U;
+            home_step[1] = 0U;
+            up_state = eUpIdle;
+        }
+        return;
+    }
+
     for (uint8_t i = 0U; i < 2U; i++)
     {
         if (home_step[i] == 0U || home_step[i] == 3U) //没在回零 / 已经回完
@@ -401,7 +434,8 @@ static void Arm_ActionStage(void)
     if (Arm_AllStill(&right_arm, &action_wait[1]) == 0U)
         return;
 
-    up_state = eUpIdle;
+    if (up_state != eUpSpirit)//取灵石到位保留状态，回零走分段
+        up_state = eUpIdle;
 }
 
 //竖直摆放：等待位稳住以后，末端再放下来
@@ -482,8 +516,15 @@ void Arm_StageTick(void)
 {
     if (up_state == eUpGround1 || up_state == eUpSuckSky2)
         Arm_HomeStage();
-    else if (up_state == eUpGround2 || up_state == eUpSpirit)
+    else if (up_state == eUpGround2)
         Arm_ActionStage();
+    else if (up_state == eUpSpirit)
+    {
+        if (home_step[0] == 0U)
+            Arm_ActionStage();//摆好取灵石姿态后保持状态
+        else
+            Arm_HomeStage();//取灵石姿态回零
+    }
     else if (up_state == eUpVertical)
     {
         Arm_VerticalStage();
@@ -527,14 +568,15 @@ void Arm_SuckGround2(void)
     Arm_Suction(&right_arm, 1U);
 }
 
-//取灵石：只有左臂动
+//取灵石：左臂摆取灵石姿态，开左吸盘
 void Arm_SuckSpirit(void)
 {
     up_state = eUpSpirit;
+    home_step[0] = 0U;
+    home_step[1] = 0U;
     Arm_ActionBegin();
     Arm_MoveTo(&left_arm, suck_ball_pos);
     Arm_Suction(&left_arm, 1U);
-    Arm_Suction(&right_arm, 1U);
 }
 
 //回零：取地面块先等大臂稳住再放末端，其他直接回零

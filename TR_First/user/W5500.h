@@ -4,7 +4,7 @@
 #include "main.h"
 #include "spi.h"
 
-#define W5500_TX_MAX 115U//回传帧最长：0x5A + 111 字节信息 + CRC16 + 0xA5
+#define W5500_TX_MAX 128U//回传帧最长：0x5A + 124 字节信息 + CRC16 + 0xA5
 
 typedef struct
 {

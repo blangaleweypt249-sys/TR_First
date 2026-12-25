@@ -1,4 +1,4 @@
-#include "mymain.h"
+﻿#include "mymain.h"
 #include "tim.h"
 #include "usart.h"
 #include <string.h>
@@ -137,7 +137,7 @@ static uint8_t Shoulder_Level(uint16_t raw, uint8_t is_left)
 //摇杆整体逆时针转个角度：正前方推会带一点左向，补偿底盘装偏
 static void Rock_Rotate(float *x, float *y, float deg)
 {
-    float a = deg * 0.017453292f;
+    float a = deg * 0.007f;
     float c = cosf(a);
     float s = sinf(a);
     float x0 = *x;

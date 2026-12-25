@@ -12,10 +12,10 @@
 #include <string.h>
 
 Lidar lidar;
-uint8_t w5500_tx_buf[W5500_TX_MAX];//0x5A + 111 字节信息 + CRC16 + 0xA5
+uint8_t w5500_tx_buf[W5500_TX_MAX];//0x5A + 124 字节信息 + CRC16 + 0xA5
 static uint32_t net_tx_ms;
 
-//回传目标速度、区域、状态、舵轮、VESC、IMU、两臂目标和遥控，小端
+//回传目标速度、区域、状态、舵轮、VESC、IMU、两臂目标、遥控和雷达坐标，小端
 static void Net_SendReport(void)
 {
     uint16_t crc;
@@ -39,7 +39,7 @@ static void Net_SendReport(void)
     w5500_tx_buf[14] = (uint8_t)locate_mode;
     w5500_tx_buf[15] = Locate_SkyDir();
 
-    //舵向实际角度（度，-180~180）、C610 电流原始值，轮向 VESC 机械转速 rpm、电流 A
+    //舵向实际角度（度，-180~180）、C610 电流原始值（A = raw * 0.001），轮向 VESC 机械转速 rpm、电流 A
     for (uint8_t i = 0U; i < 4U; i++)
     {
         float angle = wrap_angle(helm_motor[i].Feedback_angle);
@@ -67,10 +67,16 @@ static void Net_SendReport(void)
         keys |= 1UL << 31;
     memcpy(&w5500_tx_buf[108], &keys, sizeof(keys));
 
-    crc = crc16(&w5500_tx_buf[1], 111U);
-    w5500_tx_buf[112] = (uint8_t)crc;
-    w5500_tx_buf[113] = (uint8_t)(crc >> 8);
-    w5500_tx_buf[114] = 0xA5U;
+    //雷达坐标：x/y m，yaw rad；valid=0 时坐标是最后收到的旧值
+    memcpy(&w5500_tx_buf[112], &lidar.x, sizeof(float));
+    memcpy(&w5500_tx_buf[116], &lidar.y, sizeof(float));
+    memcpy(&w5500_tx_buf[120], &lidar.yaw, sizeof(float));
+    w5500_tx_buf[124] = lidar.valid;
+
+    crc = crc16(&w5500_tx_buf[1], 124U);
+    w5500_tx_buf[125] = (uint8_t)crc;
+    w5500_tx_buf[126] = (uint8_t)(crc >> 8);
+    w5500_tx_buf[127] = 0xA5U;
 
     W5500_Send(&w5500, w5500_tx_buf, sizeof(w5500_tx_buf));
 }
@@ -99,7 +105,7 @@ void NetTask(void *argument)
         lidar.last_ms = w5500.pose_ms;//100Hz 位姿，定位里按这个判超时
 
         if (ready && w5500.online != 0U && w5500.peer_port != 0U &&
-            (uint32_t)(HAL_GetTick() - net_tx_ms) >= 10U)//100Hz 回传
+            (uint32_t)(HAL_GetTick() - net_tx_ms) >= 50U)//20Hz 回传
         {
             net_tx_ms = HAL_GetTick();
             Net_SendReport();

@@ -19,7 +19,7 @@ typedef enum
     eLocateIdle = 0,
     eLocateGround,      //取大地：前向 + 左向
     eLocateSky,         //取天空块：只锁左向
-    eLocateSpirit,      //取灵石：只锁左向
+    eLocateSpirit,      //取灵石：优先雷达，掉线用左 DT35
     eLocateRamp,        //上下斜坡：雷达走底/顶两个点
     eLocateSlopeAlign,  //对准斜坡：偏航 -180°（就近），雷达锁 x/y
     eLocateSkyTurnFirst, //天空块对准 first：正跑或倒跑
@@ -88,6 +88,9 @@ typedef struct
     float pid_reach;//第二点 PID 对位距离 m
     SkyTurn_Dir dir;//当前/下一次跑的方向
     float off;//车离路线多远 m
+    float back_start_x;//倒跑开始时的雷达 x
+    float back_start_y;//倒跑开始时的雷达 y
+    uint8_t home_done;//倒跑跑够 0.1m 后回零的标记
 }SkyTurn;
 
 typedef struct

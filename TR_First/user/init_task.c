@@ -22,7 +22,6 @@ static void Periph_Init(void)
     DJI_Init(&helm_motor[3], &hfdcan1, DJI_M2006, 4, 1);
 
     Leg_Init();
-
     pid_init(&pid_CarAnale, 0.0f, 5.0f, 0.05f, 15.0f, 3.3f, 0.2f, 0.0f);
     //左侧 DT35 定距：pid 输出是 mm/s，函数里再除 1000 变 m/s
     pid_init(&pid_dt35_left, 0.0f, 2.0f, 0.0f, 0.3f, 2500.0f, 0.0f, 1.0f);
@@ -44,6 +43,7 @@ static void Periph_Init(void)
     //三路串口：遥控、DT35、IMU
     Bsp_Uart_Init();
 }
+
 
 //初始化任务
 void InitTask(void *argument)

@@ -15,7 +15,10 @@
                 "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/include",
                 "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2",
                 "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F",
-                "${workspaceFolder}/user"
+                "${workspaceFolder}/user",
+                "${workspaceFolder}/user/APP",
+                "${workspaceFolder}/user/BSP",
+                "${workspaceFolder}/user/units"
             ],
             "defines": [
                 "STM32H723xx",
@@ -36,7 +39,10 @@
                     "${workspaceFolder}/Core/Inc",
                     "${workspaceFolder}/Drivers",
                     "${workspaceFolder}/Middlewares",
-                    "${workspaceFolder}/user"
+                    "${workspaceFolder}/user",
+                    "${workspaceFolder}/user/APP",
+                    "${workspaceFolder}/user/BSP",
+                    "${workspaceFolder}/user/units"
                 ],
                 "limitSymbolsToIncludedHeaders": true
             }
@@ -66,7 +72,10 @@
                 "Drivers/CMSIS/RTOS2/Include",
                 "Drivers/CMSIS/Device/ST/STM32H7xx/Include",
                 "Drivers/CMSIS/Include",
-                "user"
+                "user",
+                "user/APP",
+                "user/BSP",
+                "user/units"
             ],
             "defines": [
                 "USE_PWR_LDO_SUPPLY",

@@ -14,7 +14,10 @@
         "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/include",
         "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2",
         "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F",
-        "${workspaceFolder}/user"
+        "${workspaceFolder}/user",
+        "${workspaceFolder}/user/APP",
+        "${workspaceFolder}/user/BSP",
+        "${workspaceFolder}/user/units"
     ],
     "C_Cpp.default.defines": [
         "STM32H723xx",

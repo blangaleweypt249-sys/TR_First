@@ -137,7 +137,7 @@ static uint8_t Shoulder_Level(uint16_t raw, uint8_t is_left)
 //摇杆整体逆时针转个角度：正前方推会带一点左向，补偿底盘装偏
 static void Rock_Rotate(float *x, float *y, float deg)
 {
-    float a = deg * 0.007f;
+    float a = deg * 0.0174532925;
     float c = cosf(a);
     float s = sinf(a);
     float x0 = *x;
@@ -184,7 +184,7 @@ void ScanTask(void *argument)
         Rock_Shape(Rock_Axis(adc_f[3], 2058, 2, 4095), //前后：前推为正
                    -Rock_Axis(adc_f[2], 2043, 2, 4095),//左右：左推为正
                    &stick_x, &stick_y);
-        Rock_Rotate(&stick_x, &stick_y, -1.5f);//左摇杆整体逆时针偏 1.5°（遥控器 x 前推为负，所以取负）
+        Rock_Rotate(&stick_x, &stick_y, -0.8f);//左摇杆整体逆时针偏 0.8°（遥控器 x 前推为负，所以取负）
         remoteData.x = stick_x;
         remoteData.y = stick_y;
 

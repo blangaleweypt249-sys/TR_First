@@ -25,11 +25,6 @@ typedef struct
     float yaw;
 }Path_Point;
 
-uint8_t Locate_RampOn(float x, float y)
-{
-    return R_RAMP_ON(x, y);
-}
-
 /*==================== 点位表：红场 ====================*/
 //天空块对准 first 路径点
 static const Path_Point R_path_points_first[] =
@@ -160,14 +155,14 @@ static const Path_Point R_path_points_second[] =
     {1.22f, -2.33f, 4.7124f},//64
 };
 
-//天空块对准 first 点位
+//第一次取天空块
 static const float R_skyturn_pos_first[2][2] =
 {
     {8.67f, -0.76f},//第一点
     {1.437f, -4.462f},//第二点
 };
 
-//天空块对准 second 点位：第一点一样，第二点不同
+//第二次取天空块
 static const float R_skyturn_pos_second[2][2] =
 {
     {8.67f, -0.76f},//第一点
@@ -193,6 +188,8 @@ static const float R_ramp_pos[2][2] =
     {5.01f, -2.02f},//斜坡顶
 };
 
+/*==================== 模式状态 ====================*/
+//第一次、第二次取天空块的路线状态
 static SkyTurn skyturn_first =
 {
     .step = eSkyTurnFirst,
@@ -221,43 +218,233 @@ static Ramp ramp =
     .reach = 0.05f,
 };
 
-/*==================== 公共判断 ====================*/
-//雷达在线：100Hz 位姿
-static uint8_t Locate_Lidar_Ready(void)
+//自动放天空块
+static PutSky_Step put_sky_step;//自动放天空块阶段
+static uint8_t put_sky_still;//到位连续拍数
+static uint8_t put_sky_slide_home;//右臂回零 0.5s 后再回滑台
+static uint32_t put_sky_tick;//放完的时刻
+static uint32_t put_sky_off_tick;//雷达掉线开始时刻，0 表示没断
+
+/*==================== 内部接口声明 ====================*/
+static uint8_t Locate_Lidar_Ready(void);
+static uint8_t Locate_Dt35_Ready(Locate_Mode mode);
+static uint8_t Locate_Ramp_Allow(Locate_Mode mode);
+static uint8_t Locate_Enter(Locate_Mode mode);
+static void Locate_RampKey(void);
+static void SkyTurn_Start(SkyTurn *sky, const Path_Point *path, uint16_t count,
+                          const float pos[2][2], Locate_Mode mode);
+static void Locate_Run_Lidar(Speed *body_speed);
+static void Locate_Run_Ramp(Speed *body_speed);
+static void Locate_Run_Dt35(Speed *body_speed);
+static void Pure_Pursuit(const Path_Point *path, uint16_t count, float v_max, float ld_min,
+                         SkyTurn *sky);
+static void Locate_Run_SkyTurn_Go(SkyTurn *sky, const Path_Point *path, uint16_t count,
+                                  const float pos[2][2], Speed *body_speed);
+static void Locate_Run_SkyTurn_Back(SkyTurn *sky, const Path_Point *path, uint16_t count,
+                                    const float pos[2][2], Speed *body_speed);
+static void Locate_Run_PutSky(Speed *body_speed);
+
+/*==================== 任务入口 ====================*/
+
+void LocationTask(void *argument)
 {
-    if (lidar.valid == 0U)
-        return 0U;
+    (void)argument;
 
-    if ((uint32_t)(HAL_GetTick() - lidar.last_ms) > 100U)
-        return 0U;
+    while (boot_done == 0U)//等外设和机构初始化完成
+        osDelay(10);
 
-    return 1U;
+    for (;;)
+    {
+        if (osMessageQueueGet(imuQueueHandle, receive_imu, NULL, 0U) == osOK)
+        {
+            Imu_Analysis(receive_imu);
+        }
+        if (osMessageQueueGet(dt35QueueHandle, receive_dt35, NULL, 0U) == osOK)
+        {
+            DT35_Analysis(receive_dt35);
+        }
+
+        osDelay(5);
+    }
 }
 
+/*==================== 对外入口 ====================*/
 
-//DT35 在线
-static uint8_t Locate_Dt35_Ready(Locate_Mode mode)
+//按键：进定位顺手取块开吸盘
+void Locate_Key(void)
 {
-    if ((uint32_t)(HAL_GetTick() - dt35_left.last_ms) > 150U)
-        return 0U;
+    //PE3 天空块对准 first
+    if (Handle_KeyRelease(eKeyRight2))
+        Locate_SkyTurn_First();
 
-    if (mode == eLocateGround && (uint32_t)(HAL_GetTick() - dt35_front.last_ms) > 150U)
-        return 0U;
+    //PE1 灵石
+    if (Handle_KeyRelease(eKeyRight3))
+        Locate_Enter(eLocateSpirit);
 
-    return 1U;
+    //PE4 取大地
+    if (Handle_KeyRelease(eKeyRight1))
+    {
+        if (Locate_Enter(eLocateGround))
+            Arm_SuckGround1();//取地面：用竖直取位姿
+    }
+
+    //PB7 上下斜坡：第一次上坡，再按下坡
+    if (Handle_KeyRelease(eKeyRight5))
+        Locate_RampKey();
+
+    //PE0 对准斜坡
+    if (Handle_KeyRelease(eKeyRight4))
+        Locate_Enter(eLocateSlopeAlign);
 }
 
-//雷达在线且在坡内，只准上下斜坡、斜坡对准和放天空块；雷达不在线不拦 DT35
-static uint8_t Locate_Ramp_Allow(Locate_Mode mode)
+//按定位源锁距：DT35 走 mm，lidar 走世界系 m
+void Locate_Run(Speed *body_speed)
 {
-    if (Locate_Lidar_Ready() == 0U || Locate_RampOn(lidar.x, lidar.y) == 0U)
-        return 1U;
+    if (locate_mode == eLocateIdle)//没触发
+        return;
 
-    if (mode == eLocateRamp || mode == eLocateSlopeAlign || mode == eLocatePutSky)
-        return 1U;
+    if (Locate_Ramp_Allow(locate_mode) == 0U)//进坡后其他定位退掉
+    {
+        Locate_Exit();
+        return;
+    }
+
+    if (locate_mode == eLocateSpirit)//灵石：优先雷达、掉线切左 DT35
+    {
+        Locate_Source source = eLocateByLidar;
+        float yaw_target = -PI / 2.0f;
+        float yaw_err = wrap_pi(yaw_target - car_angle.actual_angle);
+
+        if (!Locate_Lidar_Ready())
+            source = eLocateByDt35;
+
+        if (source != locate_source)
+        {
+            locate_source = source;
+            pid_reset(&pid_lidar_x);
+            pid_reset(&pid_lidar_y);
+            pid_reset(&pid_dt35_left);
+        }
+
+        //朝 -90° 转，目标超前量比斜坡对准的 0.625 小，转得稍慢一点
+        if (fabsf(yaw_err) > 0.5f)
+            car_angle.target_angle = wrap_pi(car_angle.actual_angle + ((yaw_err > 0.0f) ? 0.5f : -0.5f));
+        else
+            car_angle.target_angle = yaw_target;
+    }
+
+    if (locate_mode == eLocateSkyTurnFirst)//天空块对准first
+    {
+        const uint16_t count = sizeof(R_path_points_first) / sizeof(R_path_points_first[0]);
+
+        if (skyturn_first.dir == eSkyTurnGo)
+            Locate_Run_SkyTurn_Go(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, body_speed);
+        else
+            Locate_Run_SkyTurn_Back(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, body_speed);
+        return;
+    }
+
+    if (locate_mode == eLocateSkyTurnSecond)//天空块对准second
+    {
+        const uint16_t count = sizeof(R_path_points_second) / sizeof(R_path_points_second[0]);
+
+        if (skyturn_second.dir == eSkyTurnGo)
+            Locate_Run_SkyTurn_Go(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, body_speed);
+        else
+            Locate_Run_SkyTurn_Back(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, body_speed);
+        return;
+    }
+
+    if (locate_mode == eLocatePutSky)//自动放天空块
+    {
+        Locate_Run_PutSky(body_speed);
+        return;
+    }
+
+    if (locate_mode == eLocateRamp)//上下斜坡
+    {
+        Locate_Run_Ramp(body_speed);
+        return;
+    }
+
+    if (locate_source == eLocateByLidar)
+        Locate_Run_Lidar(body_speed);
+    else
+        Locate_Run_Dt35(body_speed);
+}
+
+void Auto_PutSky(void)
+{
+    if (lidar.valid == 0U || Locate_RampOn(lidar.x, lidar.y) == 0U)//必须在坡上
+        return;
+
+    Locate_Exit();//进来先把别的定位（含 DT35）停掉
+
+    locate_mode = eLocatePutSky;
+    locate_source = eLocateByLidar;
+
+    Arm_SuckSky2();//两臂摆到取天空块姿态并吸住
+    right_arm.slide_target = 420.0f;//右臂滑台到 420
+
+    put_sky_step = ePutSkyPoint1;
+    put_sky_still = 0U;
+    put_sky_slide_home = 0U;
+    put_sky_tick = HAL_GetTick();
+    put_sky_off_tick = 0U;
+
+    pid_reset(&pid_lidar_x);
+    pid_reset(&pid_lidar_y);
+}
+
+//天空块对准 first：第一次正跑，再按倒跑
+void Locate_SkyTurn_First(void)
+{
+    const uint16_t count = sizeof(R_path_points_first) / sizeof(R_path_points_first[0]);
+
+    SkyTurn_Start(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, eLocateSkyTurnFirst);
+}
+
+//天空块对准 second：第一次正跑，再按倒跑，只换第二点
+void Locate_SkyTurn_Second(void)
+{
+    const uint16_t count = sizeof(R_path_points_second) / sizeof(R_path_points_second[0]);
+
+    SkyTurn_Start(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, eLocateSkyTurnSecond);
+}
+
+//天空块对准方向：0 正跑 1 倒跑，不在天空块对准时返回 0
+uint8_t Locate_SkyDir(void)
+{
+    if (locate_mode == eLocateSkyTurnFirst)
+        return (uint8_t)skyturn_first.dir;
+
+    if (locate_mode == eLocateSkyTurnSecond)
+        return (uint8_t)skyturn_second.dir;
 
     return 0U;
 }
+
+//退出所有定位模式（DT35 和 lidar）
+void Locate_Exit(void)
+{
+    locate_mode = eLocateIdle;
+}
+
+//一键取消：退出当前定位；上下斜坡切到另一方向，下次按还能接着换向跑
+void Locate_Cancel(void)
+{
+    if (locate_mode == eLocateRamp)
+        ramp.dir = (ramp.dir == eRampUp) ? eRampDown : eRampUp;
+    Locate_Exit();
+}
+
+//定位中：任何定位模式开着
+uint8_t Locate_Busy(void)
+{
+    return (locate_mode != eLocateIdle) ? 1U : 0U;
+}
+
+/*==================== 模式进入与切换 ====================*/
 
 //进模式：填目标、查定位源、做初始化，返回 1 表示这次是进入
 static uint8_t Locate_Enter(Locate_Mode mode)
@@ -392,54 +579,6 @@ static void Locate_RampKey(void)
     }
 }
 
-//按键：进定位顺手取块开吸盘
-void Locate_Key(void)
-{
-    //PE3 天空块对准 first
-    if (Handle_KeyRelease(eKeyRight2))
-        Locate_SkyTurn_First();
-
-    //PE1 灵石
-    if (Handle_KeyRelease(eKeyRight3))
-        Locate_Enter(eLocateSpirit);
-
-    //PE4 取大地
-    if (Handle_KeyRelease(eKeyRight1))
-    {
-        if (Locate_Enter(eLocateGround))
-            Arm_SuckGround1();//取地面：用竖直取位姿
-    }
-
-    //PB7 上下斜坡：第一次上坡，再按下坡
-    if (Handle_KeyRelease(eKeyRight5))
-        Locate_RampKey();
-
-    //PE0 对准斜坡
-    if (Handle_KeyRelease(eKeyRight4))
-        Locate_Enter(eLocateSlopeAlign);
-}
-
-//定位中：任何定位模式开着
-uint8_t Locate_Busy(void)
-{
-    return (locate_mode != eLocateIdle) ? 1U : 0U;
-}
-
-//退出所有定位模式（DT35 和 lidar）
-void Locate_Exit(void)
-{
-    locate_mode = eLocateIdle;
-}
-
-//一键取消：退出当前定位；上下斜坡切到另一方向，下次按还能接着换向跑
-void Locate_Cancel(void)
-{
-    if (locate_mode == eLocateRamp)
-        ramp.dir = (ramp.dir == eRampUp) ? eRampDown : eRampUp;
-    Locate_Exit();
-}
-
-/*==================== 天空块对准路线 ====================*/
 //第一次正跑，再按倒跑，到位自动切下一次方向
 static void SkyTurn_Start(SkyTurn *sky, const Path_Point *path, uint16_t count,
                           const float pos[2][2], Locate_Mode mode)
@@ -560,52 +699,8 @@ static void SkyTurn_Start(SkyTurn *sky, const Path_Point *path, uint16_t count,
     }
 }
 
-//天空块对准 first：第一次正跑，再按倒跑
-void Locate_SkyTurn_First(void)
-{
-    const uint16_t count = sizeof(R_path_points_first) / sizeof(R_path_points_first[0]);
-
-    SkyTurn_Start(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, eLocateSkyTurnFirst);
-}
-
-//天空块对准 second：第一次正跑，再按倒跑，只换第二点
-void Locate_SkyTurn_Second(void)
-{
-    const uint16_t count = sizeof(R_path_points_second) / sizeof(R_path_points_second[0]);
-
-    SkyTurn_Start(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, eLocateSkyTurnSecond);
-}
-
-//天空块对准方向：0 正跑 1 倒跑，不在天空块对准时返回 0
-uint8_t Locate_SkyDir(void)
-{
-    if (locate_mode == eLocateSkyTurnFirst)
-        return (uint8_t)skyturn_first.dir;
-
-    if (locate_mode == eLocateSkyTurnSecond)
-        return (uint8_t)skyturn_second.dir;
-
-    return 0U;
-}
-
-//左侧 DT35 防撞墙：按刹车距离限速，离墙越近允许的靠近速度越小
-void Left_Cbf(DT35_Move *dt35, Speed *body_speed)
-{
-    float d = dt35->actual_dt35_distance;
-    float allow;
-
-    if (d < 20.0f)//没数据，后、右两路恒为 0
-        return;
-
-    allow = 0.0f;
-    if (d > 120.0f)//按 2.5m/s² 刹停算
-        allow = sqrtf(2.0f * 2.5f * (d - 120.0f) / 1000.0f);
-
-    if (body_speed->vy > allow)
-        body_speed->vy = allow;
-}
-
 /*==================== 各模式运行 ====================*/
+
 //lidar 定位：世界系 x/y 锁到目标，最后统一转车身
 static void Locate_Run_Lidar(Speed *body_speed)
 {
@@ -854,7 +949,7 @@ static void Locate_Run_Dt35(Speed *body_speed)
         //快到了（<0.3m）位置环增益再收 40%
         body_speed->vx = -calc_pid(&pid_dt35_front, dt35_front.actual_dt35_distance, locate_front_dis) * ((s < 0.3f) ? 0.6f : 1.0f) / 1000.0f;
         body_speed->vy = -calc_pid(&pid_dt35_left, dt35_left.actual_dt35_distance, locate_left_dis) / 1000.0f;
-
+        
         //分档限速
         if (s > 2.5f)
             allow = 4.0f;
@@ -876,74 +971,6 @@ static void Locate_Run_Dt35(Speed *body_speed)
         return;
 
     body_speed->vy = -calc_pid(&pid_dt35_left, dt35_left.actual_dt35_distance, locate_left_dis) / 1000.0f;//pid 输出 mm/s
-}
-
-//pure pursuit：dir 正跑下标往后，倒跑下标往前
-static void Pure_Pursuit(const Path_Point *path, uint16_t count, float v_max, float ld_min,
-                         SkyTurn *sky)
-{
-    const Path_Point *p;
-    const uint16_t last = count - 1U;
-    const float k = 0.15f;
-    float dx, dy, d, min_dist;
-    uint16_t i, nearest;
-
-    //1 找路径上离车最近的点，只允许往前推，雷达抖动不往回跳
-    nearest = 0U;
-    min_dist = hypotf(path[0].x - lidar.x, path[0].y - lidar.y);
-    for (i = 1U; i < count; i++)
-    {
-        dx = path[i].x - lidar.x;
-        dy = path[i].y - lidar.y;
-        d = hypotf(dx, dy);
-        if (d < min_dist)
-        {
-            min_dist = d;
-            nearest = i;
-        }
-    }
-    //2 从上次预瞄点沿行进方向找距离 >= Ld 的点
-    sky->path_ld = k * v_max;
-    if (sky->path_ld < ld_min)
-        sky->path_ld = ld_min;
-    if (sky->dir == eSkyTurnGo)
-    {
-        if (nearest > sky->path_index)
-            sky->path_index = nearest;
-        i = (sky->path_target < sky->path_index) ? sky->path_index : sky->path_target;
-        while (i < last &&
-               hypotf(path[i].x - lidar.x, path[i].y - lidar.y) < sky->path_ld)
-            i++;
-    }
-    else
-    {
-        if (nearest < sky->path_index)
-            sky->path_index = nearest;
-        i = (sky->path_target > sky->path_index) ? sky->path_index : sky->path_target;
-        while (i > 0U &&
-               hypotf(path[i].x - lidar.x, path[i].y - lidar.y) < sky->path_ld)
-            i--;
-    }
-    sky->path_target = i;
-    p = &path[sky->path_target];
-
-    car_angle.target_angle = wrap_pi(p->yaw);//朝向取该点原来的 yaw
-
-    dx = p->x - lidar.x;
-    dy = p->y - lidar.y;
-    d = hypotf(dx, dy);
-
-    if (d > 0.001f)//速度大小取 v_max，方向指向预瞄点
-    {
-        world_speed.vx = dx / d * v_max;
-        world_speed.vy = dy / d * v_max;
-    }
-    else
-    {
-        world_speed.vx = 0.0f;
-        world_speed.vy = 0.0f;
-    }
-    world_speed.vw = 0.0f;
 }
 
 //天空块正跑：第一点→路径起点→原路径→第二点
@@ -1151,35 +1178,6 @@ static void Locate_Run_SkyTurn_Back(SkyTurn *sky, const Path_Point *path, uint16
     World_to_body(&world_speed, body_speed, car_angle.actual_angle);
 }
 
-static PutSky_Step put_sky_step;
-static uint8_t put_sky_still;//到位连续拍数
-static uint8_t put_sky_slide_home;//右臂回零 0.5s 后再回滑台
-static uint32_t put_sky_tick;//放完的时刻
-static uint32_t put_sky_off_tick;//雷达掉线开始时刻，0 表示没断
-
-void Auto_PutSky(void)
-{
-    if (lidar.valid == 0U || Locate_RampOn(lidar.x, lidar.y) == 0U)//必须在坡上
-        return;
-
-    Locate_Exit();//进来先把别的定位（含 DT35）停掉
-
-    locate_mode = eLocatePutSky;
-    locate_source = eLocateByLidar;
-
-    Arm_SuckSky2();//两臂摆到取天空块姿态并吸住
-    right_arm.slide_target = 420.0f;//右臂滑台到 420
-
-    put_sky_step = ePutSkyPoint1;
-    put_sky_still = 0U;
-    put_sky_slide_home = 0U;
-    put_sky_tick = HAL_GetTick();
-    put_sky_off_tick = 0U;
-
-    pid_reset(&pid_lidar_x);
-    pid_reset(&pid_lidar_y);
-}
-
 //自动放：PID 到点，0.025m 内稳 25ms 放对应吸盘
 static void Locate_Run_PutSky(Speed *body_speed)
 {
@@ -1288,102 +1286,122 @@ static void Locate_Run_PutSky(Speed *body_speed)
     return;
 }
 
-/*==================== 定位总调度 ====================*/
-//按定位源锁距：DT35 走 mm，lidar 走世界系 m
-void Locate_Run(Speed *body_speed)
+/*==================== 底层判断与算法 ====================*/
+
+//雷达在线：100Hz 位姿
+static uint8_t Locate_Lidar_Ready(void)
 {
-    if (locate_mode == eLocateIdle)//没触发
-        return;
+    if (lidar.valid == 0U)
+        return 0U;
 
-    if (Locate_Ramp_Allow(locate_mode) == 0U)//进坡后其他定位退掉
-    {
-        Locate_Exit();
-        return;
-    }
+    if ((uint32_t)(HAL_GetTick() - lidar.last_ms) > 100U)
+        return 0U;
 
-    if (locate_mode == eLocateSpirit)//灵石：优先雷达、掉线切左 DT35
-    {
-        Locate_Source source = eLocateByLidar;
-        float yaw_target = -PI / 2.0f;
-        float yaw_err = wrap_pi(yaw_target - car_angle.actual_angle);
-
-        if (!Locate_Lidar_Ready())
-            source = eLocateByDt35;
-
-        if (source != locate_source)
-        {
-            locate_source = source;
-            pid_reset(&pid_lidar_x);
-            pid_reset(&pid_lidar_y);
-            pid_reset(&pid_dt35_left);
-        }
-
-        //朝 -90° 转，目标超前量比斜坡对准的 0.625 小，转得稍慢一点
-        if (fabsf(yaw_err) > 0.5f)
-            car_angle.target_angle = wrap_pi(car_angle.actual_angle + ((yaw_err > 0.0f) ? 0.5f : -0.5f));
-        else
-            car_angle.target_angle = yaw_target;
-    }
-
-    if (locate_mode == eLocateSkyTurnFirst)//天空块对准first
-    {
-        const uint16_t count = sizeof(R_path_points_first) / sizeof(R_path_points_first[0]);
-
-        if (skyturn_first.dir == eSkyTurnGo)
-            Locate_Run_SkyTurn_Go(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, body_speed);
-        else
-            Locate_Run_SkyTurn_Back(&skyturn_first, R_path_points_first, count, R_skyturn_pos_first, body_speed);
-        return;
-    }
-
-    if (locate_mode == eLocateSkyTurnSecond)//天空块对准second
-    {
-        const uint16_t count = sizeof(R_path_points_second) / sizeof(R_path_points_second[0]);
-
-        if (skyturn_second.dir == eSkyTurnGo)
-            Locate_Run_SkyTurn_Go(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, body_speed);
-        else
-            Locate_Run_SkyTurn_Back(&skyturn_second, R_path_points_second, count, R_skyturn_pos_second, body_speed);
-        return;
-    }
-
-    if (locate_mode == eLocatePutSky)//自动放天空块
-    {
-        Locate_Run_PutSky(body_speed);
-        return;
-    }
-
-    if (locate_mode == eLocateRamp)//上下斜坡
-    {
-        Locate_Run_Ramp(body_speed);
-        return;
-    }
-
-    if (locate_source == eLocateByLidar)
-        Locate_Run_Lidar(body_speed);
-    else
-        Locate_Run_Dt35(body_speed);
+    return 1U;
 }
 
-/*==================== 任务循环 ====================*/
-void LocationTask(void *argument)
+//DT35 在线
+static uint8_t Locate_Dt35_Ready(Locate_Mode mode)
 {
-    (void)argument;
+    if ((uint32_t)(HAL_GetTick() - dt35_left.last_ms) > 150U)
+        return 0U;
 
-    while (boot_done == 0U)//等外设和机构初始化完成
-        osDelay(10);
+    if (mode == eLocateGround && (uint32_t)(HAL_GetTick() - dt35_front.last_ms) > 150U)
+        return 0U;
 
-    for (;;)
+    return 1U;
+}
+
+//雷达在线且在坡内，只准上下斜坡、斜坡对准和放天空块；雷达不在线不拦 DT35
+static uint8_t Locate_Ramp_Allow(Locate_Mode mode)
+{
+    if (Locate_Lidar_Ready() == 0U || Locate_RampOn(lidar.x, lidar.y) == 0U)
+        return 1U;
+
+    if (mode == eLocateRamp || mode == eLocateSlopeAlign || mode == eLocatePutSky)
+        return 1U;
+
+    return 0U;
+}
+
+//pure pursuit：点积判断越过当前点，再沿行进方向选预瞄点
+static void Pure_Pursuit(const Path_Point *path, uint16_t count, float v_max, float ld_min,
+                         SkyTurn *sky)
+{
+    const Path_Point *p;
+    const uint16_t last = count - 1U;
+    const float k = 0.15f;
+    float dx, dy, d;
+    uint16_t i;
+
+    //1 点积判断是否越过当前路径点，进度只允许沿行进方向推
+    sky->path_ld = k * v_max;
+    if (sky->path_ld < ld_min)
+        sky->path_ld = ld_min;
+
+    if (sky->dir == eSkyTurnGo)
     {
-        if (osMessageQueueGet(imuQueueHandle, receive_imu, NULL, 0U) == osOK)
+        while (sky->path_index < last)
         {
-            Imu_Analysis(receive_imu);
-        }
-        if (osMessageQueueGet(dt35QueueHandle, receive_dt35, NULL, 0U) == osOK)
-        {
-            DT35_Analysis(receive_dt35);
+            const Path_Point *a = &path[sky->path_index];
+            const Path_Point *b = &path[sky->path_index + 1U];
+            float dot = (b->x - a->x) * (lidar.x - a->x) + (b->y - a->y) * (lidar.y - a->y);
+
+            if (dot < 0.0f)
+                break;
+
+            sky->path_index++;
         }
 
-        osDelay(5);
+        i = (sky->path_target < sky->path_index) ? sky->path_index : sky->path_target;
+        while (i < last &&
+               hypotf(path[i].x - lidar.x, path[i].y - lidar.y) < sky->path_ld)
+            i++;
     }
+    else
+    {
+        while (sky->path_index > 0U)
+        {
+            const Path_Point *a = &path[sky->path_index];
+            const Path_Point *b = &path[sky->path_index - 1U];
+            float dot = (b->x - a->x) * (lidar.x - a->x) + (b->y - a->y) * (lidar.y - a->y);
+
+            if (dot < 0.0f)
+                break;
+
+            sky->path_index--;
+        }
+
+        i = (sky->path_target > sky->path_index) ? sky->path_index : sky->path_target;
+        while (i > 0U &&
+               hypotf(path[i].x - lidar.x, path[i].y - lidar.y) < sky->path_ld)
+            i--;
+    }
+    sky->path_target = i;
+    p = &path[sky->path_target];
+
+    car_angle.target_angle = wrap_pi(p->yaw);//朝向取该点原来的 yaw
+
+    dx = p->x - lidar.x;
+    dy = p->y - lidar.y;
+    d = hypotf(dx, dy);
+
+    if (d > 0.001f)//速度大小取 v_max，方向指向预瞄点
+    {
+        world_speed.vx = dx / d * v_max;
+        world_speed.vy = dy / d * v_max;
+    }
+    else
+    {
+        world_speed.vx = 0.0f;
+        world_speed.vy = 0.0f;
+    }
+    world_speed.vw = 0.0f;
+}
+
+/*==================== 其他接口 ====================*/
+
+uint8_t Locate_RampOn(float x, float y)
+{
+    return R_RAMP_ON(x, y);
 }

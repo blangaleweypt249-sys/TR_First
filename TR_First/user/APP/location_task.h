@@ -13,7 +13,7 @@
 
 #define R_RAMP_ON(x, y)        ((x) > R_RAMP_X_FAR && (x) < R_RAMP_X_NEAR && (y) > R_RAMP_Y_MIN && (y) < R_RAMP_Y_MAX)
 
-//定距状态：取大地、取天空块、取灵石、上下斜坡
+//定位模式：取大地、取天空块、取灵石、上下斜坡
 typedef enum
 {
     eLocateIdle = 0,
@@ -78,7 +78,7 @@ typedef enum
 
 typedef struct
 {
-    uint16_t path_index;//沿行进方向的最近点下标
+    uint16_t path_index;//沿行进方向已经越过的路径点下标
     uint16_t path_target;//沿行进方向的预瞄点下标
     float path_ld;//前瞻距离 m
     SkyTurn_Step step;//天空块当前跑哪一段
@@ -109,17 +109,19 @@ extern PID pid_lidar_x;              //lidar 定位 x 轴，输入 m，输出 m/
 extern PID pid_lidar_y;              //lidar 定位 y 轴，输入 m，输出 m/s
 extern Locate_Source locate_source;  //当前定位源，按键进模式时改
 extern Locate_Mode locate_mode;      //当前定位状态
-void Left_Cbf(DT35_Move *dt35, Speed *body_speed);
+
+void LocationTask(void *argument);
 void Locate_Key(void);                       //PE3 天空块路线、PE1 灵石、PE4 取大地、PE0 对准斜坡、PB7 上下斜坡
 void Locate_Run(Speed *body_speed);          //按定位源锁距：DT35 走 mm，lidar 走 m 坐标
-uint8_t Locate_Busy(void);                   //1 有定位模式开着
-void Locate_Exit(void);                      //退出所有定位模式（DT35 和 lidar）
-void Locate_Cancel(void);                    //一键取消定位，上下斜坡下次按反方向跑
+void Auto_PutSky(void);                      //自动放天空块：坡内触发
 void Locate_SkyTurn_First(void);             //天空块对准 first：第一次正跑，再按倒跑
 void Locate_SkyTurn_Second(void);            //天空块对准 second：第一次正跑，再按倒跑
 uint8_t Locate_SkyDir(void);                 //天空块当前方向：0 正跑 1 倒跑
-void Auto_PutSky(void);                      //自动放天空块：坡内触发
+
+void Locate_Exit(void);                      //退出所有定位模式（DT35 和 lidar）
+void Locate_Cancel(void);                    //一键取消定位，上下斜坡下次按反方向跑
+uint8_t Locate_Busy(void);                   //1 有定位模式开着
+
 uint8_t Locate_RampOn(float x, float y);     //斜坡区域判断
-void LocationTask(void *argument);
 
 #endif

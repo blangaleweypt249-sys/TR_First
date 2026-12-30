@@ -122,9 +122,8 @@ void ChassisTask(void *argument)
                     plan.vy = body_speed.vy;
                 }
             }
-            if (locate_mode != eLocatePutSky)//自动放块不用 DT35 防撞，也别给最小速度
+            if (locate_mode != eLocatePutSky)//自动放块不给最小速度
             {
-                //Left_Cbf(&dt35_left, &body_speed);
                 Helm_SpeedMin(&body_speed);
             }
         }
